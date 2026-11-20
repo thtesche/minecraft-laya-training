@@ -299,6 +299,57 @@ class StuckForegroundTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status, "held")
         self.assertNotIn("cancel_foreground_action", calls)
 
+    async def test_the_same_action_held_three_ticks_is_cancelled(self) -> None:
+        # run297 it259-263: one action (`959e7aa3…`, owner `collect_mob_drop`) was reported held on
+        # five ticks, and its answers carried no progress numbers - neither the 400-block walk tell
+        # nor the never-moved tell could read it. The count of held reports is the only fact left.
+        cfg = MCPConfig(action_wait_ms=0)
+        ex = MCPExecutor(cfg)
+        calls: list[str] = []
+
+        async def fake(name: str, args: dict):
+            calls.append(name)
+            if name == "cancel_foreground_action":
+                return _Res(structured={"response": {"format": "json", "data": {
+                    "state": "cancellation_requested", "actionId": MINE,
+                    "cancellation": {"kind": "cancellation_requested", "action": "collect_mob"}}}})
+            if name == "wait_for_action":
+                return _settled(MINE, status="cancelled")
+            return _held_progress(MINE)
+
+        ex._raw_call = fake  # type: ignore[assignment]
+        for _ in range(2):
+            res = await ex.call("hunt_skeleton", {}, "test")
+            self.assertEqual(res.status, "held")
+        res = await ex.call("collect_drops", {}, "test")
+        self.assertEqual(res.status, "cancelled")
+        self.assertIn("[STUCK_FOREGROUND]", res.text)
+        self.assertEqual(calls, ["hunt_skeleton", "hunt_skeleton", "collect_drops",
+                                 "cancel_foreground_action", "wait_for_action"])
+
+    async def test_a_held_action_that_settles_clears_its_count(self) -> None:
+        # Two holds, then the action settles: the next action starts fresh at one report, so a
+        # later hold is not the third of a run that already ended.
+        script = [
+            _held_progress(MINE), _held_progress(MINE), _held_progress(MINE),   # held, count 1
+            _held_progress(MINE), _held_progress(MINE), _held_progress(MINE),   # held, count 2
+            _held_progress(MINE), _settled(MINE),                               # settles
+            _held_progress(MINE), _held_progress(MINE), _held_progress(MINE),   # held, count 1
+        ]
+        cfg = MCPConfig(action_wait_ms=10_000, poll_ms=10, max_polls=2)
+        ex = MCPExecutor(cfg)
+        calls: list[str] = []
+
+        async def fake(name: str, args: dict):
+            calls.append(name)
+            return script.pop(0)
+
+        ex._raw_call = fake  # type: ignore[assignment]
+        for expect in ("held", "held", "succeeded", "held"):
+            res = await ex.call("hunt_skeleton", {}, "test")
+            self.assertEqual(res.status, expect)
+        self.assertNotIn("cancel_foreground_action", calls)
+
     async def test_a_cancel_refused_by_the_server_is_reported_not_retried(self) -> None:
         script = [
             _oscillating(MINE, 300_000, 1427.0, 2.3),

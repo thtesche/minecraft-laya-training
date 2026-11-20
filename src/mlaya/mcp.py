@@ -37,6 +37,13 @@ STUCK_FROM_START_BLOCKS = 10.0
 # foreground owns the body the loop cannot act at all, so a long action that moved nothing is the
 # same deadlock wearing different numbers.
 STUCK_IDLE_TRAVELLED_BLOCKS = 5.0
+# The third shape: a held action whose progress answer carries no numbers at all, so neither guard
+# above can read it. Live, run297 it259-263: one action (`959e7aa3…`, owner `collect_mob_drop`) was
+# reported held on five ticks in a row, and the body moved the whole time under a `hostile_reflex` -
+# so the idle tell (travelled <= 5) was false and the travel tell (400 blocks back to the start)
+# never had a payload to read. The only fact left is the count: the same action id held, tick after
+# tick, while the loop is locked out of every decision.
+STUCK_HELD_REPORTS = 3
 
 
 def clip(text: str, limit: int = 200) -> str:
@@ -188,6 +195,8 @@ class MCPExecutor:
         self._lock = asyncio.Lock()
         self._read_timeout = cfg.tool_timeout_ms / 1000
         self._transport_failures = 0
+        # Consecutive `[BODY_HELD]` reports per action id, for the count-only guard (`_hold`).
+        self._held_counts: dict[str, int] = {}
 
     async def __aenter__(self) -> "MCPExecutor":
         self._stack = AsyncExitStack()
@@ -290,8 +299,9 @@ class MCPExecutor:
                     # and resubmitting cannot double-run anything.
                     settled = await self._wait_settled(pending, deadline)
                     if not settled.settled:
-                        return _held(settled if settled.data else res,
-                                     asyncio.get_running_loop().time() - started, tuple(drained))
+                        return await self._hold(settled if settled.data else res,
+                                                asyncio.get_running_loop().time() - started,
+                                                drained)
                     drained.append(settled)
                     continue
                 if not res.ok:
@@ -300,9 +310,11 @@ class MCPExecutor:
             if res.action_id and not res.settled:
                 waited = await self._wait_settled(res.action_id, deadline)
                 if not waited.settled:
-                    return _held(waited if waited.data else res,
-                                 asyncio.get_running_loop().time() - started, tuple(drained))
+                    return await self._hold(waited if waited.data else res,
+                                            asyncio.get_running_loop().time() - started,
+                                            drained)
                 res = waited
+                self._held_counts.pop(res.action_id, None)
             if drained:
                 res = ToolResult(res.ok, res.text, res.data, res.action_id, res.settled,
                                  res.status, res.raw, tuple(drained))
@@ -344,6 +356,27 @@ class MCPExecutor:
             if facts:
                 return await self._cancel_stuck(action_id, facts)
         return res
+
+    async def _hold(self, res: ToolResult, waited_s: float, drained: list) -> ToolResult:
+        """End a foreground call that did not settle, and cancel it if the holding repeats.
+
+        `_stuck_facts` reads the progress payload; a held answer that carries none is invisible to
+        it, so this counts the reports instead. The count is per action id: a new action starts at
+        one, and the same id held `STUCK_HELD_REPORTS` ticks in a row is cancelled the way a stuck
+        walk is, because from here the loop cannot decide anything at all.
+        """
+        held = _held(res, waited_s, tuple(drained))
+        if not held.action_id:
+            return held
+        count = self._held_counts.get(held.action_id, 0) + 1
+        self._held_counts[held.action_id] = count
+        if count < STUCK_HELD_REPORTS or self._stuck_facts(res):
+            return held
+        self._held_counts.pop(held.action_id, None)
+        facts = f"{count} held reports in a row, {waited_s:.0f} s waited"
+        cancelled = await self._cancel_stuck(held.action_id, facts)
+        return ToolResult(cancelled.ok, cancelled.text, cancelled.data, cancelled.action_id,
+                          cancelled.settled, cancelled.status, cancelled.raw, tuple(drained))
 
     @staticmethod
     def _stuck_facts(res: ToolResult) -> str | None:
