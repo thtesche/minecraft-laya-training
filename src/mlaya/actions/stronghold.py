@@ -650,6 +650,10 @@ def resolve_stronghold(label: str, gs: GameState) -> Action | None:
         # so march the remembered frontier into new terrain, the same `explore_frontier` roam the
         # Overworld explore falls back to. Each march loads fresh ground; once an enderman comes
         # within reach `hunt_enderman` takes over on the next tick.
+        # The one thing the line must not do is run through the base gate: `explore_frontier` is
+        # not dimension-scoped and takes an active portal on its way (`_heading_off_the_gate`,
+        # run297 it376/it389 - two roam legs that landed on the Nether-side cell).
+        heading = _heading_off_the_gate(gs, heading)
         return Action(label, "explore_frontier",
                       {"heading": heading, "chunks": EXPLORE_FRONTIER_CHUNKS},
                       f"roam new ground to find an enderman ({want} pearls still needed)")

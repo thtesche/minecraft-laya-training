@@ -1496,6 +1496,35 @@ def _frontier_within_roam_budget(gs: GameState) -> bool:
     return distance is None or distance <= ENDERMAN_ROAM_M
 
 
+def _heading_off_the_gate(gs: GameState, heading: float | None) -> float | None:
+    """Turn a roam's bearing aside when the loaded gate stands on the line it would walk.
+
+    `explore_frontier` is not dimension-scoped: it walks the bearing it is given and takes an
+    active portal standing on that line. Live, run297 it376 and it389: the Overworld enderman roam
+    launched from (-44,72,-4), two blocks off the base gate, and both legs landed on the Nether-side
+    cell (-7,65,-2) and (-4,66,-2) - a toolless bot dropped into piglin country, each crossing
+    charged against a pearl-wave cap already spent (trips 6 and 7 of 5). The roam is a search for
+    Overworld ground, so it keeps its frontier leg and only the compass line changes: the base does
+    not move, and the same bearing is walked on every trip.
+    """
+    if heading is None:
+        return heading
+    cell = _exit_portal_cell(gs)
+    if cell is None or gs.pos is None:
+        return heading
+    dx, dz = cell[0] + 0.5 - gs.pos[0], cell[2] + 0.5 - gs.pos[2]
+    span = math.hypot(dx, dz)
+    # On the doorstep itself the bearing is meaningless and every leg leaves the gate; past the
+    # roam budget the gate is not on the way anyway.
+    if not NETHER_GATE_APPROACH < span <= ENDERMAN_ROAM_M:
+        return heading
+    bearing = math.degrees(math.atan2(dx, -dz)) % 360.0
+    off = abs((heading - bearing + 180.0) % 360.0 - 180.0)
+    if off > GATE_HEADING_AVOID_DEG:
+        return heading
+    return round((heading + 180.0) % 360.0, 1)
+
+
 def _clear_march_heading(gs: GameState, base: float) -> float:
     """Turn a march's bearing once per `[EXPLORATION_ROUTE_STOPPED]` in a row.
 

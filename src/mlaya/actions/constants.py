@@ -325,6 +325,10 @@ NETHER_HOPELESS_TICKS = 120
 # (live, run99 it347-599: the old aim straight at the portal cell was refused 178 times, the
 # walk never started, and the bot starved at a gate it could see but never reach).
 NETHER_GATE_APPROACH = 3
+# How close to a march's compass line the loaded gate has to sit before the line is turned aside
+# (`_heading_off_the_gate`). 60 deg is the widest angle a `navigate` route is willing to bend
+# around an obstacle: wider than that and the march walks past the gate rather than into it.
+GATE_HEADING_AVOID_DEG = 60.0
 # How far a lone spider may be for a *single* string (`_safe_string_hunt`, repairing the Nether
 # bow). Wider than the bed-chain's spider guard, which is about three strings at once.
 STRING_HUNT_RANGE = 24.0

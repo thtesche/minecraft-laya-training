@@ -5381,6 +5381,25 @@ class PearlMarchHeadingTest(unittest.TestCase):
         self.assertTrue(_frontier_within_roam_budget(g))
         self.assertTrue(_search_enderman_wanted(g))
 
+    def test_the_overworld_roam_does_not_walk_through_the_gate(self) -> None:
+        # Live, run297 it376 and it389: the Overworld enderman roam started two blocks off the base
+        # gate and both legs landed on the Nether-side cell - a toolless bot dropped into piglin
+        # country, each crossing charged against a pearl-wave cap already spent (trips 6 and 7 of 5).
+        # `explore_frontier` is not dimension-scoped, so the bearing has to be.
+        g = self._wave(heading=200.0)
+        g.dimension = "minecraft:overworld"
+        g.pearl_wave_trips = PEARL_WAVE_MAX_TRIPS
+        g.pos = (-44.5, 72.0, -20.5)
+        # The roam's line is the away-from-base bearing (296.9 deg here); the gate is put on it.
+        g.resources = {"nether_portal": [BlockHit("nether_portal", "nether_portal",
+                                                   -62, 72, -29, 20.0)]}
+        a = resolve("search_enderman", g)
+        self.assertEqual(a.args["heading"], 116.9)
+        # A line that passes wide of the gate keeps the frontier bearing.
+        g.resources = {"nether_portal": [BlockHit("nether_portal", "nether_portal",
+                                                   -25, 72, -33, 20.0)]}
+        self.assertEqual(resolve("search_enderman", g).args["heading"], 296.9)
+
     def test_a_gate_that_cannot_open_is_not_answered_with_a_far_march(self) -> None:
         # The fallback exists so a bot at its own base does not `wait` while the pearl gate is shut
         # for reasons it cannot fix this tick. That only holds while the ground the roam would
