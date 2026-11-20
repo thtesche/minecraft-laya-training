@@ -1493,7 +1493,17 @@ def _frontier_within_roam_budget(gs: GameState) -> bool:
     march keeps its heading rather than being withheld on a missing number.
     """
     distance = getattr(gs, "frontier_distance", None)
-    return distance is None or distance <= ENDERMAN_ROAM_M
+    if distance is not None and distance > ENDERMAN_ROAM_M:
+        return False
+    # The missing read is not a far one - unless the body itself is. Live, run297 it400-403: the
+    # frontier table answered `frontier has 0 chunks`, so no edge and no distance existed, the
+    # bearing fell back to away-from-base, and three legs walked the bot from its own gate to
+    # (445,63,8) - 490 blocks out - hunting an enderman it never loaded. A roam is ground near
+    # home; a body already past the roam budget is not searching, it is straying.
+    if gs.base is not None and gs.pos is not None:
+        if math.hypot(gs.pos[0] - gs.base[0], gs.pos[2] - gs.base[2]) > ENDERMAN_ROAM_M:
+            return False
+    return True
 
 
 def _heading_off_the_gate(gs: GameState, heading: float | None) -> float | None:

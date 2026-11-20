@@ -5357,9 +5357,10 @@ class PearlMarchHeadingTest(unittest.TestCase):
         g = self._wave(heading=200.0, forest=(48.5, 90.0, -3, 2))
         g.dimension = "minecraft:overworld"
         g.pearl_wave_trips = PEARL_WAVE_MAX_TRIPS
+        g.base = (-25, 65, -12)
         self.assertTrue(_search_enderman_wanted(g))
         a = resolve("search_enderman", g)
-        # (12.5 - -197, -3.5 - -98) -> away from the base, not the Nether landmarks.
+        # (12.5 - -25, -3.5 - -12) -> away from the base, not the Nether landmarks.
         self.assertNotEqual(a.args["heading"], 48.5)
         self.assertNotEqual(a.args["heading"], 200.0)
 
@@ -5371,15 +5372,22 @@ class PearlMarchHeadingTest(unittest.TestCase):
         g = self._wave(heading=200.0)
         g.dimension = "minecraft:overworld"
         g.pearl_wave_trips = PEARL_WAVE_MAX_TRIPS
+        g.base = (-25, 65, -12)
         g.frontier_distance = 533.0
         self.assertFalse(_search_enderman_wanted(g))
         self.assertFalse(_frontier_within_roam_budget(g))
         g.frontier_distance = ENDERMAN_ROAM_M
         self.assertTrue(_search_enderman_wanted(g))
-        # A tick with no distance read is not a far one: the roam keeps its heading.
+        # A tick with no distance read is not a far one, while the body still stands near home.
         g.frontier_distance = None
         self.assertTrue(_frontier_within_roam_budget(g))
         self.assertTrue(_search_enderman_wanted(g))
+        # ... but a body already past the budget is straying, read or no read: live, run297
+        # it400-403, `frontier has 0 chunks` left the roam with no destination and three legs took
+        # it from its own gate to (445,63,8), 490 blocks out, hunting nothing it ever loaded.
+        g.pos = (120.5, 65.0, 120.5)
+        self.assertFalse(_frontier_within_roam_budget(g))
+        self.assertFalse(_search_enderman_wanted(g))
 
     def test_the_overworld_roam_does_not_walk_through_the_gate(self) -> None:
         # Live, run297 it376 and it389: the Overworld enderman roam started two blocks off the base
@@ -5389,16 +5397,16 @@ class PearlMarchHeadingTest(unittest.TestCase):
         g = self._wave(heading=200.0)
         g.dimension = "minecraft:overworld"
         g.pearl_wave_trips = PEARL_WAVE_MAX_TRIPS
-        g.pos = (-44.5, 72.0, -20.5)
-        # The roam's line is the away-from-base bearing (296.9 deg here); the gate is put on it.
+        g.base = (-25, 65, -12)
+        # The roam's line is the away-from-base bearing (102.8 deg here); the gate is put on it.
         g.resources = {"nether_portal": [BlockHit("nether_portal", "nether_portal",
-                                                   -62, 72, -29, 20.0)]}
+                                                   32, 65, 1, 20.6)]}
         a = resolve("search_enderman", g)
-        self.assertEqual(a.args["heading"], 116.9)
+        self.assertEqual(a.args["heading"], 282.8)
         # A line that passes wide of the gate keeps the frontier bearing.
         g.resources = {"nether_portal": [BlockHit("nether_portal", "nether_portal",
-                                                   -25, 72, -33, 20.0)]}
-        self.assertEqual(resolve("search_enderman", g).args["heading"], 296.9)
+                                                   8, 65, 16, 20.4)]}
+        self.assertEqual(resolve("search_enderman", g).args["heading"], 102.8)
 
     def test_a_gate_that_cannot_open_is_not_answered_with_a_far_march(self) -> None:
         # The fallback exists so a bot at its own base does not `wait` while the pearl gate is shut
