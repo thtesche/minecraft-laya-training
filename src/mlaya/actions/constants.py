@@ -582,6 +582,12 @@ BASE_RADIUS = 4.0
 # margin stays; anything more is a cave floor, and a cell learned for a *different* column never
 # counts at all (`_at_surface`).
 BASE_SURFACE_TOL = 2
+# How far below the base's own floor the body has to be before climbing out is its own job, with a
+# base already standing. Live, run297 it269-272: the bot sat at y=-24 with its base at y=71, the
+# eye of ender could not fly, and System 2 named `surface_up` in four plans in a row while the
+# resolver refused it every time because a base existed. The plan was unexecutable, so the
+# escalation recurred on the same unresolved label.
+UNDERGROUND_CLIMB_BLOCKS = 8.0
 # How far the respawn bed must stand from the lit gate, measured in blocks (Chebyshev) in the
 # horizontal plane between a bed cell and any `nether_portal` block. Sleeping sets the respawn
 # point to the bed's *own* cell, so a bed laid in the opening - or against the frame - drops the

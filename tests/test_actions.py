@@ -3869,6 +3869,16 @@ class HomeBaseTest(unittest.TestCase):
         self.assertIn("surface_up", candidates(g))
         self.assertNotIn("establish_base", candidates(g))
 
+    def test_surface_up_climbs_out_from_under_a_standing_base(self) -> None:
+        # run297 it269-272: base at y=71, bot at y=-24, `locate_stronghold` answering `partial` on
+        # the same cell because the eye cannot fly underground. System 2 named `surface_up` four
+        # times and the resolver refused it each time because a base existed - the plan was
+        # unexecutable and the escalation recurred on the same unresolved label.
+        g = self._geared()
+        g.pos = (-60.4, -24.0, -137.2)
+        g.base = (-46, 71, -5)
+        self.assertIsNotNone(resolve("surface_up", g))
+
     def test_surface_up_is_offered_on_a_deep_cave_floor(self) -> None:
         # The base belongs under open sky. A mined tunnel's `air` reads the same as sky, so the
         # only test is how far below the probed surface the bot stands (live, run9: base y=-16

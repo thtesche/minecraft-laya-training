@@ -2160,8 +2160,15 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
         return Action(label, "build_structure", {"blocks": cells},
                       "dig a short tunnel out of the pocket the pathfinder cannot leave")
     if label == "surface_up":
-        if (gs.base is not None or not _gear_ready(gs) or gs.pos is None or _at_surface(gs)
-                or _in_nether(gs)):
+        if not _gear_ready(gs) or gs.pos is None or _at_surface(gs) or _in_nether(gs):
+            return None
+        # A base standing is not a reason to stay under the ground. The guard is there to stop the
+        # climb from re-running once the run has its anchor; live, run297 it269-272 it instead kept
+        # a bot at y=-24 under a base at y=71, where the eye of ender cannot fly and
+        # `locate_stronghold` answered `partial` on the same cell three ticks running, while System
+        # 2 named `surface_up` in four plans in a row. Deep below the base's own floor, climbing out
+        # is the job whatever the anchor says.
+        if gs.base is not None and gs.pos[1] > gs.base[1] - UNDERGROUND_CLIMB_BLOCKS:
             return None
         # Don't try to build base from water - need to get to dry land first
         if gs.in_water:
