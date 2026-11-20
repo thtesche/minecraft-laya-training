@@ -372,6 +372,15 @@ def _safe_string_hunt(gs: GameState) -> bool:
     return len(_crowding_hostiles(gs, "spider", STRING_HUNT_RANGE)) <= 2
 
 
+def _zombie_pack_safe(gs: GameState) -> bool:
+    """A zombie worth eating: one in range, and no other species close enough to join it."""
+    nearest = gs.mob_nearest("zombie")
+    if nearest is None or nearest > ZOMBIE_HUNT_RANGE:
+        return False
+    hostiles = _crowding_hostiles(gs, None, 16)
+    return len(hostiles) <= 2 and all(n == "zombie" for n, _ in hostiles)
+
+
 def _safe_zombie_hunt(gs: GameState) -> bool:
     """Zombies are the skill's overworld food bank, but only in ones and twos.
 
@@ -379,11 +388,7 @@ def _safe_zombie_hunt(gs: GameState) -> bool:
     target is close, health is comfortable, and no other hostile species is in the
     neighbourhood — a pack is how a hunt turns into a death.
     """
-    nearest = gs.mob_nearest("zombie")
-    if nearest is None or nearest > ZOMBIE_HUNT_RANGE or (gs.health or 0) < 18:
-        return False
-    hostiles = _crowding_hostiles(gs, None, 16)
-    return len(hostiles) <= 2 and all(n == "zombie" for n, _ in hostiles)
+    return _zombie_pack_safe(gs) and (gs.health or 0) >= ZOMBIE_HUNT_HEALTH
 
 
 def _eating_now(gs: GameState) -> bool:
@@ -420,6 +425,15 @@ def _food_target(gs: GameState) -> tuple[str, str] | None:
         mob = _nearest_food_mob(gs)
         if mob is not None:
             return mob, FOOD_MOBS[mob]
+        # No animal loaded, and the meter is at the starvation floor: the zombie the run is
+        # already fighting is the only food in reach. `_safe_zombie_hunt`'s health floor is the
+        # thrift rule for a hunt picked at comfort; below it the alternative is not a safer hunt,
+        # it is hunger damage. Live, run297 it434-437: food 1.0, health 8.0, at its own base with
+        # zombie#6 engaging the body, and the offer ladder had nothing to propose but `get_wood` -
+        # three ticks of gathering logs beside the one food source in reach, while the meter fell
+        # to the starvation damage that killed nothing only because the reflex kept landing hits.
+        if _zombie_pack_safe(gs):
+            return "zombie", "rotten_flesh"
     if _safe_zombie_hunt(gs) and _eating_now(gs):
         return "zombie", "rotten_flesh"
     return None

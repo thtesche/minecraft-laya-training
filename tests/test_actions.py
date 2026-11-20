@@ -24,6 +24,7 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                           _centre,
                           _hoard_surplus, _idle_off_base, _gear_ready, _nether_prep_steps,
                          _pearl_wave_trip, _search_enderman_wanted, _safe_enderman_hunt, _safe_blaze_hunt, _safe_zombie_hunt,
+                          _food_target,
                          _frontier_within_roam_budget,
                           _safe_spider_hunt, _safe_string_hunt,
                          _enderman_in_reach, _combat_blocks_carried, ENDERMAN_HUNT_BLOCKS,
@@ -540,6 +541,22 @@ class FoodChainTest(unittest.TestCase):
         g.food = 12.0
         self.assertEqual(resolve("hunt_food", g).args["mob_name"], "zombie")
         self.assertIn("hunt_food", candidates(g))
+
+    def test_a_starving_hurt_bot_eats_off_the_zombie_it_is_already_fighting(self) -> None:
+        # Live, run297 it434-437: food 1.0, health 8.0, at its own base with zombie#6 engaging the
+        # body, and the ladder had nothing to propose but `get_wood` - three ticks of gathering logs
+        # beside the only food in reach. The health floor is the thrift rule for a hunt picked at
+        # comfort; at the starvation floor the alternative is hunger damage.
+        g = gs(mobs=[("zombie", "hostile", 1, 9.0)], health=8.0, food=1.0, phase="day", tools={})
+        self.assertEqual(_food_target(g), ("zombie", "rotten_flesh"))
+        self.assertEqual(resolve("hunt_food", g).args["mob_name"], "zombie")
+        # A second species still closes it: a pack is how this hunt turns into a death.
+        g.mobs.append(("skeleton", "hostile", 3, 8.0))
+        self.assertIsNone(_food_target(g))
+        # Comfortable health is still the rule for a hunt chosen as a reserve.
+        g = gs(mobs=[("zombie", "hostile", 1, 9.0)], health=8.0, food=12.0, phase="day",
+               tools=self.SWORD)
+        self.assertIsNone(_food_target(g))
 
     def test_no_food_target(self) -> None:
         self.assertIsNone(resolve("hunt_food", gs()))

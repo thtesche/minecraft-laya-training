@@ -913,6 +913,9 @@ FOOD_HUNT_RANGE_RESERVE = 128.0
 # A zombie hunted for its rotten flesh has to be this close (shared with `_safe_zombie_hunt`,
 # which also uses it as the source test for the completion gate).
 ZOMBIE_HUNT_RANGE = 24.0
+# The health a chosen zombie hunt is picked at. It is a thrift floor, not a survival one: at
+# `HUNT_STARVE` the same zombie is eaten regardless (`_food_target`).
+ZOMBIE_HUNT_HEALTH = 18.0
 # Quarries that fight back, so `collect_mob_drop` must run in the hunt stage.
 # Blocks carried far past any plausible need: the run keeps at most this many of each item type
 # when shedding surplus (general cap). The hoard keep is explicit for cobblestone so the banked
