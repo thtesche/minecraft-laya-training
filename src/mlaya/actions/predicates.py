@@ -2335,10 +2335,25 @@ def _nether_way_home(gs: GameState) -> tuple[int, int, int] | None:
     answering means no way home is known, which is not a walk: run74's "arrival" was its own
     start position, and the loop walked the bot 250 blocks to a cell of bare basalt and waited
     there for a gate that never stood on it.
+
+    They disagree only one way, and it is the way that gets the crossing refused. A crossing
+    delivers the body at whatever Nether-side partner the link picked, and Minecraft re-links a
+    frame when another one stands: live, run297 it496-499, the base gate at (-44,72,-5) delivered
+    the bot at (66,34,5) - seventy blocks from the frame it had crossed ten times at (-4,66,-3) -
+    and `nether_arrival` moved with it. `leave_nether` then stood the bot on its own arrival cell
+    and asked the server to enter a portal there, twice: `[PORTAL_TARGET] Expected active
+    nether_portal at (66, 34, 5); observed air`. So when the two name different cells and the
+    body is standing on the arrival, the gate is the way home: the delivery cell is where the
+    last crossing happened to drop the body, not the frame it came through. Away from both, the
+    arrival is still the walk - a fact this run watched outranks a remembered row.
     """
-    if gs.nether_arrival is not None:
-        return gs.nether_arrival
-    return gs.nether_gate
+    gate, arrival = gs.nether_gate, gs.nether_arrival
+    if (gate is not None and arrival is not None and math.dist(gate, arrival) > 2.0
+            and gs.pos is not None and math.dist(gs.pos, arrival) <= 2.0):
+        return gate
+    if arrival is not None:
+        return arrival
+    return gate
 
 
 def _nether_exit_ignite_cell(gs: GameState) -> tuple[int, int, int] | None:

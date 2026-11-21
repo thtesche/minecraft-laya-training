@@ -49,7 +49,7 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                            NETHER_EXIT_CLIMB_REACH, NETHER_EXIT_CLIMB_STEP, NETHER_EXIT_CLIMB_MIN,
                            NETHER_EXIT_CLIMB_SPAN, NETHER_BRIDGE_KEEP, HOARD_CAP,
                            COMBAT_SCAFFOLD_BLOCKS, _scaffold_stack,
-                           _nether_gate_distance,
+                           _nether_gate_distance, _nether_way_home,
                            NETHER_FOOD_MIN_RESERVE, NETHER_FOOD_EMERGENCY_FLOOR,
                            FOOD_BANK_KEEP, resolve, stronghold_complete,
                            STRONGHOLD_ARRIVAL_RANGE, _at_stronghold, _frame_distance, _frame_cell,
@@ -6802,6 +6802,24 @@ class NetherExpeditionTest(unittest.TestCase):
         a = resolve("leave_nether", g)
         self.assertEqual(a.tool, "enter_nether_portal")
         self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), self.EXIT)
+
+    def test_a_relinked_crossing_does_not_make_the_delivery_cell_the_way_home(self) -> None:
+        # Live, run297 it496-499: the base gate at (-44,72,-5) delivered the bot at (66,34,5),
+        # seventy blocks from the frame it had crossed ten times at (-4,66,-3), and
+        # `nether_arrival` moved with it. `leave_nether` then stood the bot on its own arrival
+        # cell and asked the server to enter a portal there, twice: `[PORTAL_TARGET] Expected
+        # active nether_portal at (66, 34, 5); observed air`.
+        g = self._down(blaze_rod=9)
+        g.nether_gate = self.EXIT
+        g.nether_arrival = (66, 34, 5)
+        g.pos = (67.6, 34.0, 5.5)
+        self.assertEqual(_nether_way_home(g), self.EXIT)
+        a = resolve("leave_nether", g)
+        self.assertEqual(a.tool, "navigate")
+        self.assertNotEqual((a.args["x"], a.args["y"], a.args["z"]), (66, 34, 5))
+        # Agreement is not disagreement: with one cell known, it is still the way home.
+        g.nether_arrival = self.EXIT
+        self.assertEqual(_nether_way_home(g), self.EXIT)
 
     # --- the Nether side of the gate can go out ---
     # `light_portal` was an Overworld step: `_at_base` and `_portal_lit` gate it, so a run down
