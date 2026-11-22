@@ -588,26 +588,55 @@ def balance_danger(rows: list[dict], ratio: float,
     `ratio` is the ceiling on negatives per positive (3.0 aims at 1:3). Which negatives survive
     is decided by a stable hash of the state, the same `_bucket` the split uses: the cap is a
     property of the corpus, not of the order the logs were read in, and a rebuild with the same
-    seed drops the same rows. Rows that carry no `in_danger` label are untouched — the cap is on
+    seed caps the same rows. Rows that carry no `in_danger` label are untouched — the cap is on
     the gate's class balance, not on the row count.
+
+    A capped negative is **stripped, not deleted**, whenever it carries an intent label: the row
+    keeps its `intent` question and loses only the gate question. Deleting the row instead — the
+    first version of this function — paid for the gate with intent data: 1666 capped rows were
+    1666 intent examples gone, and all three G1 repeats came back with intent 0.9-2.1 pp lower
+    while the gate gained 15-18 pp of `yes` recall. The gate's class balance is the thing being
+    changed; nothing else in the corpus should move with it. A stripped row that becomes a
+    duplicate of a row already kept is dropped, so the cap cannot quietly re-balance intent.
 
     Only ever apply it to the training side: an eval or hold-out set balanced this way no longer
     resembles the ticks the loop actually meets, and its accuracy stops meaning anything.
     """
     if ratio <= 0:
-        return list(rows), {"danger_yes": 0, "danger_no": 0, "danger_no_dropped": 0}
+        return list(rows), {"danger_yes": 0, "danger_no": 0, "danger_no_dropped": 0,
+                            "danger_rows_stripped": 0}
     yes = sum(1 for r in rows if r.get("expected", {}).get(DANGER_QID) == "yes")
     negatives = [r for r in rows if r.get("expected", {}).get(DANGER_QID) == "no"]
     keep = round(yes * ratio)
     negatives.sort(key=lambda r: _bucket(r, seed))
-    dropped = negatives[keep:] if len(negatives) > keep else []
-    if not dropped:
+    capped = negatives[keep:] if len(negatives) > keep else []
+    if not capped:
         return list(rows), {"danger_yes": yes, "danger_no": len(negatives),
-                            "danger_no_dropped": 0}
-    gone = {id(r) for r in dropped}
-    kept = [r for r in rows if id(r) not in gone]
-    return kept, {"danger_yes": yes, "danger_no": len(negatives),
-                  "danger_no_dropped": len(dropped)}
+                            "danger_no_dropped": 0, "danger_rows_stripped": 0}
+    capped_ids = {id(r) for r in capped}
+    out: list[dict] = []
+    seen: set[tuple] = set()
+    stripped = 0
+    for r in rows:
+        if id(r) not in capped_ids:
+            key = (r.get("state"), tuple(sorted((r.get("questions") or {}).keys())))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(r)
+            continue
+        questions = {k: v for k, v in (r.get("questions") or {}).items() if k != DANGER_QID}
+        expected = {k: v for k, v in (r.get("expected") or {}).items() if k != DANGER_QID}
+        if not expected:
+            continue                      # a gate-only row: the cap removes it outright
+        key = (r.get("state"), tuple(sorted(questions.keys())))
+        if key in seen:
+            continue                      # the same intent row is already kept unstripped
+        seen.add(key)
+        stripped += 1
+        out.append({**r, "questions": questions, "expected": expected})
+    return out, {"danger_yes": yes, "danger_no": len(negatives),
+                 "danger_no_dropped": len(capped), "danger_rows_stripped": stripped}
 
 
 def write_jsonl(path: Path, rows: Iterable[dict]) -> int:

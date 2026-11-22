@@ -628,6 +628,21 @@ class DangerBalanceTest(unittest.TestCase):
         self.assertEqual(len(kept), 96)
         self.assertEqual(counts["danger_no_dropped"], 0)
 
+    def test_a_capped_negative_keeps_its_intent_label(self):
+        # The gate's class balance is what changes here; the intent data must not move with it.
+        intent_q = intent_question(["mine_stone", "get_wood"])
+        rows = self._rows(2, 20)
+        for r in rows:
+            if r["expected"][DANGER_QID] == "no":
+                r["questions"][INTENT_QID] = intent_q
+                r["expected"][INTENT_QID] = "get_wood"
+        kept, counts = ds.balance_danger(rows, 3.0)
+        self.assertEqual(counts["danger_no_dropped"], 14)
+        self.assertEqual(counts["danger_rows_stripped"], 14)
+        self.assertEqual(sum(1 for r in kept if INTENT_QID in r.get("expected", {})), 20)
+        self.assertEqual(sum(1 for r in kept
+                             if r.get("expected", {}).get(DANGER_QID) == "no"), 6)
+
 
 class SplitTest(unittest.TestCase):
     def test_reproducible(self):
