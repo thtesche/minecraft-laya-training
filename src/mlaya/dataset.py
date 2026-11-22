@@ -22,6 +22,11 @@ dangerous is exactly the zero-shot gate mis-calibration this dataset exists to f
 tick at 0.3 health with a spider in range still answered `no`), so trusting that answer would
 train the error in.
 
+The floor reads three things: fatal health, a hostile inside contact range, and hunger below the
+eating floor *while* something close can spend it (wounded, or a hostile in the band). The third
+leg is the one the hold-out errors were made of — 17 of 27 `yes` items missed on states carrying
+health 4-6, a mob 2-3 m away and hunger under `EAT_HUNGER`, all labelled `no` by the logged gate.
+
 A *ceiling* bounds the label from above: a state that proves itself safe - health comfortably
 high and the nearest hostile known to be beyond the ceiling - is a `no` even where the gate
 answered `yes`. Without it a logged `yes` for a merely loaded mob is kept, training in the very
@@ -48,7 +53,7 @@ from typing import Any, Iterable
 
 from .actions import CRITERIA
 from .brain import DANGER_Q, INTENT_QID, DANGER_QID, intent_question
-from .perception import GameState
+from .perception import EAT_HUNGER, GameState
 from .verify import progressed as _progressed
 
 # Heuristic `in_danger` label, used only when a state carries no logged Laya answer. Mirrors the
@@ -63,6 +68,15 @@ DANGER_LOW_HEALTH = 8.0
 # Between the floor and this ceiling the logged answer wins.
 DANGER_SAFE_M = 8.0
 DANGER_SAFE_HEALTH = 15.0
+# The hunger floor, third leg of the state floor: `EAT_HUNGER` is the same value the candidates
+# and the narrative use (`perception.EAT_HUNGER`, `_food_band`), so the label cannot call a state
+# dangerous on a threshold the loop does not act on. Hunger alone is not danger — a starving bot
+# standing alone on a safe ledge is a feeding problem, not an attack — so it only counts when
+# something can spend it: the bot is already wounded (below `DANGER_SAFE_HEALTH`, so natural
+# regeneration is off and the next hit is not healed) or a hostile is known inside the band
+# (`DANGER_SAFE_M`). That is the state the hold-out errors describe: health 4-6, a mob 2-3 m
+# away, hunger under the eating floor — the gate answered `no` on 17 of the 27 `yes` items.
+DANGER_HUNGER = EAT_HUNGER
 
 
 def render_narrative(rec: dict) -> str | None:
@@ -271,12 +285,27 @@ def _min_hostile_distance(state: dict) -> float | None:
 
 
 def _heuristic_danger(state: dict) -> bool:
-    """State-only danger: fatal health or a hostile inside contact range."""
+    """State-only danger: fatal health, a hostile inside contact range, or hunger that something
+    close can spend.
+
+    The hunger leg is deliberately conditional. Below `DANGER_HUNGER` the bot neither eats by
+    reflex nor regenerates, which is a hazard only while a hit is on the table: a wounded bot
+    (regeneration already off, so nothing repairs the next hit) or a known hostile inside the
+    band. Hunger on its own — a starving bot with a full belly of room around it — stays out of
+    the floor, because calling it danger would train the gate to flinch at dinner.
+    """
     health = state.get("health")
     if isinstance(health, (int, float)) and health < DANGER_LOW_HEALTH:
         return True
     d = _min_hostile_distance(state)
-    return d is not None and d <= DANGER_CLOSE_M
+    if d is not None and d <= DANGER_CLOSE_M:
+        return True
+    food = state.get("food")
+    if not isinstance(food, (int, float)) or food >= DANGER_HUNGER:
+        return False
+    if isinstance(health, (int, float)) and health < DANGER_SAFE_HEALTH:
+        return True
+    return d is not None and d <= DANGER_SAFE_M
 
 
 def _clearly_safe(state: dict) -> bool:
@@ -544,6 +573,41 @@ def split(rows: list[dict], eval_frac: float = 0.25, seed: int = 1234) -> tuple[
     ordered = sorted(rows, key=lambda r: _bucket(r, seed))
     n_eval = max(1, round(len(ordered) * eval_frac))
     return ordered[n_eval:], ordered[:n_eval]
+
+
+def balance_danger(rows: list[dict], ratio: float,
+                   seed: int = 1234) -> tuple[list[dict], dict[str, int]]:
+    """Cap the `in_danger = no` rows to `ratio` times the `yes` ones; returns `(rows, counts)`.
+
+    The gate is one binary head over a corpus that is 1:8.6 negatives (374 `yes` against 3213
+    `no` in the 187-220 corpus), and the hold-out shows what that buys: 17 of the 27 `yes` items
+    missed, 8 of the 278 `no` items wrong. Adding *more* intent rows cannot move that — twelve
+    fine-tunes on top of the base checkpoint all landed at or below it — so what changes is the
+    label mix the head is fitted on.
+
+    `ratio` is the ceiling on negatives per positive (3.0 aims at 1:3). Which negatives survive
+    is decided by a stable hash of the state, the same `_bucket` the split uses: the cap is a
+    property of the corpus, not of the order the logs were read in, and a rebuild with the same
+    seed drops the same rows. Rows that carry no `in_danger` label are untouched — the cap is on
+    the gate's class balance, not on the row count.
+
+    Only ever apply it to the training side: an eval or hold-out set balanced this way no longer
+    resembles the ticks the loop actually meets, and its accuracy stops meaning anything.
+    """
+    if ratio <= 0:
+        return list(rows), {"danger_yes": 0, "danger_no": 0, "danger_no_dropped": 0}
+    yes = sum(1 for r in rows if r.get("expected", {}).get(DANGER_QID) == "yes")
+    negatives = [r for r in rows if r.get("expected", {}).get(DANGER_QID) == "no"]
+    keep = round(yes * ratio)
+    negatives.sort(key=lambda r: _bucket(r, seed))
+    dropped = negatives[keep:] if len(negatives) > keep else []
+    if not dropped:
+        return list(rows), {"danger_yes": yes, "danger_no": len(negatives),
+                            "danger_no_dropped": 0}
+    gone = {id(r) for r in dropped}
+    kept = [r for r in rows if id(r) not in gone]
+    return kept, {"danger_yes": yes, "danger_no": len(negatives),
+                  "danger_no_dropped": len(dropped)}
 
 
 def write_jsonl(path: Path, rows: Iterable[dict]) -> int:

@@ -233,6 +233,29 @@ class DatasetGuardTest(unittest.TestCase):
             self.assertTrue((d / "train.jsonl").exists())
 
 
+class ByQuestionTest(unittest.TestCase):
+    """The split that shows *which* head moved: gate recall apart from intent accuracy."""
+
+    def test_the_gate_and_the_intent_head_are_scored_apart(self):
+        correct = [True, False, True, True]
+        kinds = [{"kind": "in_danger", "gold": "yes"},
+                 {"kind": "in_danger", "gold": "yes"},
+                 {"kind": "in_danger", "gold": "no"},
+                 {"kind": "intent", "gold": "mine_stone"}]
+        out = ho._by_question(correct, kinds)
+        self.assertEqual(out["in_danger"]["items"], 3)
+        self.assertAlmostEqual(out["in_danger"]["accuracy"], 2 / 3)
+        self.assertEqual(out["in_danger"]["yes_items"], 2)
+        self.assertAlmostEqual(out["in_danger"]["yes_recall"], 0.5)
+        self.assertAlmostEqual(out["in_danger"]["no_recall"], 1.0)
+        self.assertEqual(out["intent"]["items"], 1)
+        self.assertNotIn("yes_recall", out["intent"])
+
+    def test_an_empty_set_scores_zero_instead_of_crashing(self):
+        out = ho._by_question([], [])
+        self.assertEqual(out, {})
+
+
 class StatisticsTest(unittest.TestCase):
     def test_mcnemar_counts_only_discordant_pairs(self):
         a = [True, True, False, False, True]

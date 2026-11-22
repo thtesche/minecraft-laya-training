@@ -207,12 +207,18 @@ def build_eval(out: Path | None = None, runs: list[dict] | None = None,
 
 # --------------------------------------------------------------------------- scoring
 
-def _load_and_score(checkpoint: str | Path) -> tuple[dict, list[bool], list[int | None]]:
-    """`(metrics, per-item correct, run of each item)` for one checkpoint on DEFAULT_EVAL.
+def _load_and_score(checkpoint: str | Path) -> tuple[dict, list[bool], list[int | None], list[dict]]:
+    """`(metrics, per-item correct, run of each item, per-item kind)` for one checkpoint.
 
     The run attribution is only trustworthy when every labelled question became an item; if
     `items_from_rows` dropped any, the item order no longer lines up with the rows and the
     attribution is returned empty rather than wrong.
+
+    The per-item kind (`{"kind": "in_danger" | "intent", "gold": "yes" | ...}`) is read off the
+    *item*, not off the row order, for the same reason: it is the question the item was built
+    from. `kind` is the instruction text the item carries, which is how the gate's binary head is
+    told apart from the intent head without assuming both became items in row order. `gold` is the
+    option the target points at, in the item's own option order.
     """
     from laya.train import (load_checkpoint, read_data, items_from_rows,
                             calibration_records, evaluate_records, resolve_device,
@@ -228,14 +234,25 @@ def _load_and_score(checkpoint: str | Path) -> tuple[dict, list[bool], list[int 
     items, skipped = items_from_rows(tok, rows, max_len, head_max_len, label_smoothing=0.0)
     records = calibration_records(model, tok, items, dev, max_len, head_max_len, parallel=parallel)
     metrics = evaluate_records(records, cfg.get("temperature"), cfg.get("temperature_by_options"))
-    correct = []
-    for _qtype, logits, target, k in records:
+    from .brain import DANGER_Q
+
+    correct: list[bool] = []
+    kinds: list[dict] = []
+    # `calibration_records` walks `items` in order, so item and record pair up one to one.
+    for item, (_qtype, logits, target, k) in zip(items, records):
         pred = int(max(range(k), key=lambda i: float(logits[i])))
         gold = int(max(range(len(target)), key=lambda i: float(target[i])))
         correct.append(pred == gold)
+        q = item.get("q") or {}
+        crit = q.get("crit") or {}
+        labels = list(crit.keys())
+        kinds.append({
+            "kind": "in_danger" if q.get("ins") == DANGER_Q["instructions"] else "intent",
+            "gold": labels[gold] if gold < len(labels) else None,
+        })
 
     runs = [row.get("run") for row in rows for _ in (row.get("questions") or {})]
-    return metrics, correct, runs if len(runs) == len(correct) else []
+    return metrics, correct, runs if len(runs) == len(correct) else [], kinds
 
 
 def mcnemar(a_correct: list[bool], b_correct: list[bool]) -> dict:
@@ -255,13 +272,46 @@ def mcnemar(a_correct: list[bool], b_correct: list[bool]) -> dict:
     return {"a_wins": a_wins, "b_wins": b_wins, "discordant": n, "p": min(1.0, 2 * tail)}
 
 
+def _by_question(correct: list[bool], kinds: list[dict]) -> dict:
+    """Accuracy per question head, and for the gate the recall on each of its two classes.
+
+    The headline accuracy hides which head moved: on the 588-item set the base's 37 errors are 25
+    gate and 12 intent, and 17 of the 27 `yes` items are missed. A candidate that fixes the gate
+    and breaks intent can therefore read as a wash. Split by head, the two are visible, and the
+    gate's `yes` recall is the number the danger corpus exists to move.
+    """
+    tally: dict[str, list[int]] = {}
+    for ok, k in zip(correct, kinds):
+        key = k.get("kind") or "intent"
+        t = tally.setdefault(key, [0, 0, 0, 0, 0, 0])   # right, n, yes_right, yes_n, no_right, no_n
+        t[0] += int(ok)
+        t[1] += 1
+        gold = k.get("gold")
+        if gold == "yes":
+            t[2] += int(ok)
+            t[3] += 1
+        elif gold == "no":
+            t[4] += int(ok)
+            t[5] += 1
+    out: dict[str, dict] = {}
+    for key, (right, n, yes_right, yes_n, no_right, no_n) in sorted(tally.items()):
+        entry = {"items": n, "accuracy": right / n if n else 0.0}
+        if yes_n or no_n:
+            entry["yes_items"] = yes_n
+            entry["yes_recall"] = yes_right / yes_n if yes_n else None
+            entry["no_items"] = no_n
+            entry["no_recall"] = no_right / no_n if no_n else None
+        out[key] = entry
+    return out
+
+
 def compare(checkpoints: list[str | Path]) -> list[dict]:
     """Score every checkpoint on the hold-out set, each against the first one as reference."""
     scored = []
     for ckpt in checkpoints:
-        metrics, correct, runs = _load_and_score(ckpt)
+        metrics, correct, runs, kinds = _load_and_score(ckpt)
         scored.append({"checkpoint": str(ckpt), "metrics": metrics, "correct": correct,
-                       "runs": runs})
+                       "runs": runs, "kinds": kinds})
     ref = scored[0]
     out = []
     for s in scored:
@@ -272,10 +322,17 @@ def compare(checkpoints: list[str | Path]) -> list[dict]:
             "ece": s["metrics"]["ece"],
             "mean_confidence": s["metrics"]["mean_confidence"],
             "items": s["metrics"]["items"],
+            "by_question": _by_question(s["correct"], s["kinds"]),
         }
         if s is not ref:
             row["vs_reference"] = mcnemar(ref["correct"], s["correct"])
             row["delta_accuracy"] = s["metrics"]["accuracy"] - ref["metrics"]["accuracy"]
+            # The gate is the head this work is about: report its recall against the reference,
+            # so a candidate that trades intent for danger cannot hide inside the headline delta.
+            ref_gate = _by_question(ref["correct"], ref["kinds"]).get("in_danger", {})
+            gate = row["by_question"].get("in_danger", {})
+            if gate.get("yes_recall") is not None and ref_gate.get("yes_recall") is not None:
+                row["danger_recall_delta"] = gate["yes_recall"] - ref_gate["yes_recall"]
         if s["runs"]:
             tally: dict[int, list[int]] = {}
             for run, ok in zip(s["runs"], s["correct"]):

@@ -14,15 +14,18 @@ from mlaya.actions import CRITERIA
 from mlaya.brain import DANGER_Q, DANGER_QID, INTENT_QID, intent_question
 
 
-def _rec(narrative, candidates, label, *, progressed=True, health=20.0,
+def _rec(narrative, candidates, label, *, progressed=True, health=20.0, food=None,
          hostiles=None, answers=None, stage="action", note=None):
+    state = {"health": health, "hostiles": hostiles or []}
+    if food is not None:
+        state["food"] = food
     return {
         "stage": stage,
         "narrative": narrative,
         "candidates": list(candidates),
         "label": label,
         "progressed": progressed,
-        "state": {"health": health, "hostiles": hostiles or []},
+        "state": state,
         "answers": answers,
         "note": note,
     }
@@ -79,6 +82,19 @@ class BuildRowsTest(unittest.TestCase):
             ])
             rows = ds.build_rows(p)
         self.assertEqual(rows, [{"state": "hurt",
+                                 "questions": {DANGER_QID: DANGER_Q},
+                                 "expected": {DANGER_QID: "yes"}}])
+
+    def test_a_refused_tick_becomes_a_yes_row_on_hunger_alone(self):
+        # Same shape as the low-health case, on the third leg of the floor: wounded under the
+        # eating floor, nothing close enough to be the contact-range floor by itself.
+        with tempfile.TemporaryDirectory() as d:
+            p = _write(Path(d), [
+                _rec("hungry and hurt", ["eat_food", "hunt_wool"], "eat_food", progressed=False,
+                     health=12.0, food=9.0, answers={DANGER_QID: {"choice": "no"}}),
+            ])
+            rows = ds.build_rows(p)
+        self.assertEqual(rows, [{"state": "hungry and hurt",
                                  "questions": {DANGER_QID: DANGER_Q},
                                  "expected": {DANGER_QID: "yes"}}])
 
@@ -214,6 +230,33 @@ class DangerLabelTest(unittest.TestCase):
     def test_flat_choice_answer_accepted(self):
         answers = {DANGER_QID: "yes"}
         self.assertEqual(ds.danger_label({"health": 20.0}, answers), "yes")
+
+    def test_hunger_below_the_floor_while_wounded_is_danger(self):
+        # The hold-out's missed `yes` shape: regeneration is off below `DANGER_SAFE_HEALTH`, so a
+        # bot under the eating floor takes the next hit and cannot heal it.
+        state = {"health": 12.0, "food": 9.0, "hostiles": []}
+        self.assertEqual(ds.danger_label(state, None), "yes")
+
+    def test_hunger_below_the_floor_with_a_mob_in_the_band_is_danger(self):
+        state = {"health": 20.0, "food": 10.0, "hostiles": [["zombie", 1, 6.0]]}
+        self.assertEqual(ds.danger_label(state, None), "yes")
+
+    def test_hunger_alone_is_not_danger(self):
+        # A starving bot with nothing near is a feeding problem, not an attack: the gate must not
+        # learn to flinch at dinner.
+        state = {"health": 20.0, "food": 6.0, "hostiles": []}
+        self.assertEqual(ds.danger_label(state, None), "no")
+
+    def test_hunger_floor_stops_where_the_state_proves_safe(self):
+        # The ceiling still outranks the hunger floor: full health and a known mob past the band
+        # is the over-trigger the runtime band absorbs.
+        state = {"health": 20.0, "food": 10.0, "hostiles": [["zombie", 1, 12.0]]}
+        answers = {DANGER_QID: {"choice": "yes"}}
+        self.assertEqual(ds.danger_label(state, answers), "no")
+
+    def test_the_hunger_floor_is_the_loop_s_own_eating_floor(self):
+        from mlaya.perception import EAT_HUNGER
+        self.assertEqual(ds.DANGER_HUNGER, EAT_HUNGER)
 
 
 class RenderNarrativeTest(unittest.TestCase):
@@ -534,6 +577,56 @@ class TeacherGateTest(unittest.TestCase):
                          progressed=False, narrative="safe no-progress")
         with self.assertRaises(ValueError):
             self._build(rec, self._teacher(rec, "mine_stone"), teacher_gate="vibes")
+
+
+class DangerBalanceTest(unittest.TestCase):
+    """The gate's class cap: negatives are held to `ratio` times the positives (`--danger-balance`)."""
+
+    def _rows(self, n_yes: int, n_no: int) -> list[dict]:
+        rows = []
+        for i in range(n_yes):
+            rows.append({"state": f"danger state {i}",
+                         "questions": {DANGER_QID: DANGER_Q},
+                         "expected": {DANGER_QID: "yes"}})
+        for i in range(n_no):
+            rows.append({"state": f"safe state {i}",
+                         "questions": {DANGER_QID: DANGER_Q},
+                         "expected": {DANGER_QID: "no"}})
+        return rows
+
+    def test_the_cap_keeps_ratio_times_the_yes_rows(self):
+        kept, counts = ds.balance_danger(self._rows(10, 86), 3.0)
+        self.assertEqual(counts["danger_yes"], 10)
+        self.assertEqual(counts["danger_no"], 86)
+        self.assertEqual(counts["danger_no_dropped"], 56)
+        self.assertEqual(sum(1 for r in kept if r["expected"][DANGER_QID] == "no"), 30)
+
+    def test_the_cap_is_the_same_rows_on_every_rebuild(self):
+        rows = self._rows(10, 86)
+        a, _ = ds.balance_danger(rows, 3.0, seed=7)
+        b, _ = ds.balance_danger(list(reversed(rows)), 3.0, seed=7)
+        self.assertEqual(sorted(r["state"] for r in a), sorted(r["state"] for r in b))
+
+    def test_rows_without_a_danger_label_are_untouched(self):
+        rows = self._rows(2, 20) + [{"state": "intent only",
+                                     "questions": {INTENT_QID: intent_question(["mine_stone",
+                                                                               "get_wood"])},
+                                     "expected": {INTENT_QID: "get_wood"}}]
+        kept, counts = ds.balance_danger(rows, 3.0)
+        self.assertEqual(counts["danger_no_dropped"], 14)
+        self.assertEqual(sum(1 for r in kept if INTENT_QID in r["questions"]), 1)
+
+    def test_a_corpus_already_balanced_is_left_alone(self):
+        rows = self._rows(10, 20)
+        kept, counts = ds.balance_danger(rows, 3.0)
+        self.assertEqual(len(kept), 30)
+        self.assertEqual(counts["danger_no_dropped"], 0)
+
+    def test_ratio_zero_means_no_cap(self):
+        rows = self._rows(10, 86)
+        kept, counts = ds.balance_danger(rows, 0.0)
+        self.assertEqual(len(kept), 96)
+        self.assertEqual(counts["danger_no_dropped"], 0)
 
 
 class SplitTest(unittest.TestCase):

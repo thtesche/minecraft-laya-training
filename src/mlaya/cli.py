@@ -164,6 +164,9 @@ def cmd_dataset(args) -> int:
         teacher_gate=args.teacher_gate,
     )
     train, ev = ds.split(rows, args.eval_frac, args.seed)
+    # The class cap goes on the training side only: a balanced eval or hold-out set no longer
+    # resembles the ticks the loop meets, and its accuracy stops meaning anything.
+    train, balance = ds.balance_danger(train, args.danger_balance, args.seed)
 
     out = _resolve(args.out)
     ds.write_jsonl(out, train)
@@ -185,6 +188,7 @@ def cmd_dataset(args) -> int:
         "eval": len(ev),
         "train_path": str(out),
         "danger_yes": n_danger_yes,
+        "balance": balance,
         "teacher_rows": teacher_rows,
         "intent_labels": dict(sorted(labels.items(), key=lambda kv: -kv[1])),
     }
@@ -608,6 +612,10 @@ def main(argv: list[str] | None = None) -> int:
     dset.add_argument("--reverify", action="store_true",
                       help="recompute progressed from each tick's logged delta with today's "
                            "verifier (a rule added after the run re-labels the archived corpus)")
+    dset.add_argument("--danger-balance", type=float, default=0.0, metavar="RATIO",
+                      help="cap the `in_danger = no` rows on the training side to RATIO times the "
+                           "`yes` rows (0 = off). The gate is one binary head over a 1:8.6 corpus; "
+                           "3.0 aims at 1:3. Never applied to the eval split")
     dset.add_argument("--teacher", action="append", default=[],
                       help="teacher side-file (runs/history/teacher-runNN.jsonl) as an extra "
                            "label source; repeat for several. The verifier stays primary")
