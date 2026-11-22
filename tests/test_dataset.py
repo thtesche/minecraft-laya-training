@@ -579,6 +579,30 @@ class TeacherGateTest(unittest.TestCase):
             self._build(rec, self._teacher(rec, "mine_stone"), teacher_gate="vibes")
 
 
+class DangerOnlyTest(unittest.TestCase):
+    """Gate-only: does a head fitted on gate rows alone still lose intent? (`--danger-only`)"""
+
+    def test_every_intent_question_is_stripped_and_unlabelled_rows_go(self):
+        rows = [{"state": "a", "questions": {INTENT_QID: intent_question(["mine_stone",
+                                                                         "get_wood"]),
+                                             DANGER_QID: DANGER_Q},
+                 "expected": {INTENT_QID: "get_wood", DANGER_QID: "no"}},
+                {"state": "b", "questions": {DANGER_QID: DANGER_Q},
+                 "expected": {DANGER_QID: "yes"}},
+                {"state": "c", "questions": {INTENT_QID: intent_question(["mine_stone",
+                                                                          "get_wood"])},
+                 "expected": {INTENT_QID: "mine_stone"}}]
+        out = ds.danger_only(rows)
+        self.assertEqual([r["state"] for r in out], ["a", "b"])
+        self.assertTrue(all(r["questions"] == {DANGER_QID: DANGER_Q} for r in out))
+        self.assertTrue(all(INTENT_QID not in r["expected"] for r in out))
+
+    def test_one_gate_row_per_state(self):
+        rows = [{"state": "same", "questions": {DANGER_QID: DANGER_Q},
+                 "expected": {DANGER_QID: "no"}}] * 3
+        self.assertEqual(len(ds.danger_only(rows)), 1)
+
+
 class DangerBalanceTest(unittest.TestCase):
     """The gate's class cap: negatives are held to `ratio` times the positives (`--danger-balance`)."""
 

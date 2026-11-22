@@ -163,6 +163,10 @@ def cmd_dataset(args) -> int:
         teacher=[_resolve(p) for p in args.teacher] if args.teacher else None,
         teacher_gate=args.teacher_gate,
     )
+    if args.danger_only:
+        # Gate-only: the measurement is whether a corpus that withholds no intent row at all
+        # still costs intent accuracy. `rows` stays as built, so the counts below describe it.
+        rows = ds.danger_only(rows)
     train, ev = ds.split(rows, args.eval_frac, args.seed)
     # The class cap goes on the training side only: a balanced eval or hold-out set no longer
     # resembles the ticks the loop meets, and its accuracy stops meaning anything.
@@ -606,6 +610,11 @@ def main(argv: list[str] | None = None) -> int:
                       help="also keep ticks whose action made no progress (plain imitation)")
     dset.add_argument("--no-danger", action="store_true",
                       help="omit in_danger rows (only if the gate is trained elsewhere)")
+    dset.add_argument("--danger-only", action="store_true",
+                      help="keep only the gate: every row loses its intent question and rows "
+                           "without an in_danger label are dropped. A measurement, not a corpus "
+                           "to serve — it asks whether a head fitted on gate rows alone still "
+                           "loses intent accuracy")
     dset.add_argument("--rerender", action="store_true",
                       help="re-render each tick's narrative from its logged state with today's "
                            "renderer (rebuild an archived corpus in the current wording)")

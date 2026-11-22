@@ -575,6 +575,32 @@ def split(rows: list[dict], eval_frac: float = 0.25, seed: int = 1234) -> tuple[
     return ordered[n_eval:], ordered[:n_eval]
 
 
+def danger_only(rows: list[dict]) -> list[dict]:
+    """Keep only the gate: every row loses its `intent` question, rows without a gate label go.
+
+    The point is a measurement, not a better corpus. `in_danger` and `intent` are both `choice`
+    questions, so they are fitted through one head — which is why rebalancing the gate cost intent
+    accuracy in both G1 runs (intent 0.872-0.895 against the base's 0.9054) even with every intent
+    row kept. A corpus that contains *only* gate rows cannot move intent by what it withholds; if
+    intent still degrades after training on it, the conflict is in the shared head, and no label
+    mix in this corpus will settle it. If intent stands, the trade was the mix and G1's balance
+    was simply too aggressive.
+    """
+    out: list[dict] = []
+    seen: set[str] = set()
+    for r in rows:
+        if r.get("expected", {}).get(DANGER_QID) not in ("yes", "no"):
+            continue
+        state = r.get("state")
+        if state in seen:
+            continue
+        seen.add(state)
+        out.append({"state": state,
+                    "questions": {DANGER_QID: DANGER_Q},
+                    "expected": {DANGER_QID: r["expected"][DANGER_QID]}})
+    return out
+
+
 def balance_danger(rows: list[dict], ratio: float,
                    seed: int = 1234) -> tuple[list[dict], dict[str, int]]:
     """Cap the `in_danger = no` rows to `ratio` times the `yes` ones; returns `(rows, counts)`.
