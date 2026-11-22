@@ -605,5 +605,75 @@ class TestObserverJoin(unittest.TestCase):
         self.assertIn("side quest", text)
 
 
+def _tick(iteration: int, label: str, *, stage="action", gate=None, note="",
+          health_delta=0.0) -> dict:
+    """One decided tick, in the shape the log writes: `answers` plus the gate's note."""
+    row = {"ts": 1000 + iteration, "stage": stage, "iteration": iteration, "label": label,
+           "state": {"health": 20.0, "food": 20.0}, "delta": {"health_delta": health_delta}}
+    if gate is not None:
+        row["answers"] = {"in_danger": gate}
+    if note:
+        row["note"] = note
+    return row
+
+
+class TestDangerGate(unittest.TestCase):
+    """The gate is a defer switch, so it is measured by what its `yes` values cost."""
+
+    def test_a_model_yes_and_a_computed_yes_are_both_counted(self):
+        records = [_tick(0, "mine_stone", gate="yes", note=analysis.DANGER_DEFER_NOTE,
+                         stage="defer"),
+                   _tick(1, "mine_stone", gate={"choice": "no", "computed": True}),
+                   _tick(2, "mine_stone", gate={"choice": "yes", "computed": True},
+                         note=analysis.DANGER_DEFER_NOTE, stage="defer")]
+        d = analysis._danger(records)
+        self.assertEqual((d["yes_ticks"], d["defer_ticks"], d["answered"]), (2, 2, 3))
+        self.assertEqual(d["source"], "code")
+
+    def test_a_run_whose_gate_never_computed_reads_as_model(self):
+        d = analysis._danger([_tick(0, "get_wood", gate="no")])
+        self.assertEqual(d["source"], "model")
+
+    def test_the_band_release_is_counted_against_the_yes_values(self):
+        # The floor said danger, the band gave the tick back: a yes that cost nothing.
+        records = [_tick(0, "mine_stone", gate={"choice": "yes", "computed": True},
+                         note=analysis.DANGER_BAND_NOTE),
+                   _tick(1, "mine_stone", gate={"choice": "yes", "computed": True},
+                         note=analysis.DANGER_DEFER_NOTE, stage="defer")]
+        d = analysis._danger(records)
+        self.assertEqual((d["yes_ticks"], d["band_released"], d["band_ratio"]), (2, 1, 0.5))
+
+    def test_a_defer_streak_is_the_freeze_signature(self):
+        records = [_tick(i, "hunt_blaze", gate="yes", note=analysis.DANGER_DEFER_NOTE,
+                         stage="defer") for i in range(4)]
+        records.append(_tick(4, "mine_stone", gate="no"))
+        self.assertEqual(analysis._danger(records)["longest_defer_streak"], 4)
+
+    def test_damage_on_a_tick_the_gate_called_safe_is_a_miss(self):
+        records = [_tick(0, "explore", gate="no", health_delta=-3.0),
+                   _tick(1, "explore", gate="yes", health_delta=-9.0)]
+        d = analysis._danger(records)
+        self.assertEqual((d["missed_ticks"], d["missed_damage"]), (1, 3.0))
+        self.assertEqual(d["worst_miss"]["health"], 3.0)
+
+    def test_an_undecided_tick_is_not_a_no(self):
+        # A policy record answers nothing; counting it as a `no` would invent gate negatives.
+        d = analysis._danger([{"ts": 1, "stage": "policy", "reason": "death"},
+                              _tick(0, "get_wood", gate=None)])
+        self.assertEqual((d["answered"], d["ticks"]), (0, 1))
+
+    def test_the_section_reaches_the_markdown_and_the_diff(self):
+        records = [_tick(0, "explore", gate={"choice": "no", "computed": True},
+                         health_delta=-2.0),
+                   _tick(1, "hunt_blaze", gate={"choice": "yes", "computed": True},
+                         note=analysis.DANGER_DEFER_NOTE, stage="defer")]
+        report = analysis.summarize(records)
+        text = analysis.to_markdown(report)
+        self.assertIn("## Danger gate", text)
+        self.assertIn("damage on ticks the gate called safe: 2.0 HP", text)
+        diff = analysis.compare(report, analysis.summarize(records))
+        self.assertIn("danger.yes_ratio", diff["deltas"])
+
+
 if __name__ == "__main__":
     unittest.main()

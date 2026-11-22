@@ -21,6 +21,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from .brain import DANGER_BAND_NOTE, DANGER_DEFER_NOTE
 from .verify import moved as _moved
 
 # A bracketed all-caps token in a tool reply is the server's error code.
@@ -239,6 +240,96 @@ def _loops(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
                           # problem, and the cell names are what make it fixable.
                           "targets": [list(c) for c in cells]})
     return sorted(loops, key=lambda e: -e["ticks"])
+
+
+def _gate_answer(record: dict[str, Any]) -> tuple[bool | None, bool]:
+    """The tick's `in_danger` answer as (yes-or-no, computed-in-code).
+
+    Two shapes ride in the same field. A model answer is a bare label (`{'in_danger': 'no'}`);
+    since the gate left the model it is `{'choice': ..., 'computed': True}` (`brain.decide`).
+    A tick with neither — a policy record, an escalation — is `None`, and `None` is not a `no`:
+    the gate only answers on ticks the loop actually decided.
+    """
+    ans = (record.get("answers") or {}).get("in_danger")
+    if isinstance(ans, dict):
+        choice = ans.get("choice")
+        if choice not in ("yes", "no"):
+            return None, False
+        return choice == "yes", bool(ans.get("computed"))
+    if ans in ("yes", "no"):
+        return ans == "yes", False
+    return None, False
+
+
+def _danger(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """What the danger gate did over the run, and whether it was right.
+
+    The gate is a defer switch, so the question is never "was the label correct" — it is what the
+    defers cost. A `yes` that hands the tick to the survival policy while the policy has nothing
+    to do is a wasted tick (run86: 120+ of them beside a spawner); a `no` on a tick that then
+    loses health is a miss the floor did not see. Those two are the whole evaluation, and they are
+    read the same way whether the answer came from the head or from `brain.danger_floor`, which is
+    what makes the two comparable across runs.
+    """
+    ticks = [r for r in records if r.get("stage") in ("action", "defer")]
+    answers = [(r, *_gate_answer(r)) for r in ticks]
+    known = [(r, yes) for r, yes, _ in answers if yes is not None]
+    yes_ticks = [r for r, yes in known if yes]
+    # Which gate produced this log. The `computed` marker is the direct evidence; the band note is
+    # the fallback, because its wording changed in the same step the gate left the model — a run
+    # whose loop predates the marker (299 started before it was logged) still says which gate it ran.
+    computed = (sum(1 for _, _, c in answers if c)
+                + sum(1 for r in ticks if r.get("note") == DANGER_BAND_NOTE))
+
+    defers = [r for r in ticks if r.get("stage") == "defer"
+              and r.get("note") == DANGER_DEFER_NOTE]
+    band = [r for r in ticks if r.get("note") == DANGER_BAND_NOTE]
+
+    # Consecutive danger defers: the freeze signature. One is a fight, a hundred is a loop
+    # standing aside while the policy does nothing.
+    longest = streak = 0
+    for r in ticks:
+        if r.get("stage") == "defer" and r.get("note") == DANGER_DEFER_NOTE:
+            streak += 1
+            longest = max(longest, streak)
+        else:
+            streak = 0
+
+    # Damage taken on a tick the gate called safe: the floor's own blind spot, measured against
+    # the body rather than against a label.
+    missed = 0.0
+    missed_ticks = 0
+    worst_miss: dict[str, Any] | None = None
+    for r in ticks:
+        yes, _ = _gate_answer(r)
+        if yes is not False:
+            continue
+        h = (r.get("delta") or {}).get("health_delta")
+        if not isinstance(h, (int, float)) or h >= 0:
+            continue
+        missed += -h
+        missed_ticks += 1
+        if worst_miss is None or -h > worst_miss["health"]:
+            worst_miss = {"label": str(r.get("label")), "health": round(-h, 1),
+                          "iteration": r.get("iteration")}
+
+    n = len(ticks)
+    return {
+        "source": "code" if computed else "model",
+        "ticks": n,
+        "answered": len(known),
+        "yes_ticks": len(yes_ticks),
+        "yes_ratio": round(len(yes_ticks) / n, 3) if n else 0.0,
+        "defer_ticks": len(defers),
+        "band_released": len(band),
+        "band_ratio": round(len(band) / len(yes_ticks), 3) if yes_ticks else 0.0,
+        "longest_defer_streak": longest,
+        "missed_damage": round(missed, 1),
+        "missed_ticks": missed_ticks,
+        "worst_miss": worst_miss,
+        "by_label": [{"label": label, "count": count}
+                     for label, count in Counter(str(r.get("label")) for r in defers).most_common(6)],
+    }
 
 
 def summarize(records: list[dict[str, Any]], run_log: Path | None = None,
@@ -524,6 +615,7 @@ def summarize(records: list[dict[str, Any]], run_log: Path | None = None,
             "by_label": [{"label": label, "health": round(value, 1)}
                          for label, value in hurt_labels.most_common(8)],
         },
+        "danger": _danger(records),
         "milestones": milestones,
         "goal": {
             "reached": reached,
@@ -698,6 +790,8 @@ def compare(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]
         "waits.wait_ticks", "waits.defer_ticks", "vitals.deaths", "vitals.water_deaths",
         "damage.total",
         "water.ratio", "water.adrift_ticks", "loops.ticks", "system2.calls",
+        "danger.yes_ratio", "danger.defer_ticks", "danger.band_released",
+        "danger.missed_damage", "danger.longest_defer_streak",
         "goal.ticks_to_stronghold",
     ]
     deltas: dict[str, Any] = {}
@@ -748,6 +842,21 @@ def to_markdown(report: dict[str, Any], diff: dict[str, Any] | None = None) -> s
         lines.append(f"- water: {water['ticks']} ticks off the feet ({water['ratio']:.0%}), longest "
                      f"streak {water['longest_streak']}, {water['adrift_ticks']} of them adrift, "
                      f"{water['escape_ticks']} rescue ticks")
+
+    danger = report.get("danger") or {}
+    if danger.get("answered"):
+        lines.append(f"\n## Danger gate ({danger['source']}, {danger['yes_ticks']} yes of "
+                     f"{danger['answered']} answered ticks, {danger['yes_ratio']:.0%})")
+        lines.append(f"- {danger['defer_ticks']} ticks handed to the survival policy, "
+                     f"{danger['band_released']} released back by the band "
+                     f"({danger['band_ratio']:.0%} of the yes values), longest defer streak "
+                     f"{danger['longest_defer_streak']} ticks")
+        lines.append(f"- damage on ticks the gate called safe: {danger['missed_damage']} HP over "
+                     f"{danger['missed_ticks']} ticks"
+                     + (f" (worst: {danger['worst_miss']['label']} -{danger['worst_miss']['health']} HP "
+                        f"at it{danger['worst_miss']['iteration']})" if danger.get("worst_miss") else ""))
+        if danger.get("by_label"):
+            lines.append(f"- deferred on: {', '.join(d['label'] for d in danger['by_label'])}")
 
     if report["refusals"]:
         lines.append("\n## Refusals")

@@ -526,7 +526,12 @@ def _chosen(answers: dict) -> dict:
     for qid, ans in (answers or {}).items():
         if not isinstance(ans, dict):
             continue
-        if "choice" in ans:
+        if "computed" in ans:
+            # The gate the loop computed rather than asked (`brain.danger_floor`). The marker stays
+            # in the log so the analyzer can tell a run measured on the head from one measured on
+            # the floor, and `dataset.danger_label` reads a dict answer as easily as a bare label.
+            out[qid] = {"choice": ans["choice"], "computed": True}
+        elif "choice" in ans:
             out[qid] = ans["choice"]
         elif "score" in ans:
             out[qid] = ans["score"]

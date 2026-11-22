@@ -102,6 +102,7 @@ def danger_from_state(gs: Any) -> bool:
 DANGER_DEFER_M = 4.0
 DANGER_DEFER_HEALTH = RECOVER_HEALTH
 DANGER_BAND_NOTE = "danger band: the policy owns nothing this tick -> keep working"
+DANGER_DEFER_NOTE = "in danger -> survival policy"
 # Contact range is still no proof of a fight. run86 stood at a fortress blaze spawner with
 # blazes at 2-4 m that no longer attacked: the server's reflex fell silent at 20:25:33 (health
 # and hunger full, `busy` false) and the loop deferred 120+ ticks without moving until the run
@@ -267,7 +268,7 @@ class Brain:
             # the crossing is the escape route from the Overworld and must not be blocked.
             return Decision(None, deferred=True, candidates=candidates,
                             answers=answers, probabilities=probabilities,
-                            note="in danger -> survival policy")
+                            note=DANGER_DEFER_NOTE)
         note = DANGER_BAND_NOTE if band else ""
         if not candidates:
             return Decision(None, deferred=True, answers=answers,
