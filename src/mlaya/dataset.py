@@ -17,6 +17,12 @@ would silently un-train the gate. We therefore add an `in_danger` row per state,
 from a documented state heuristic that mirrors the criteria text ("a mob is attacking now or
 health is very low"), with a logged Laya answer used only where the heuristic is silent.
 
+Why the gate is still labelled here although the loop stopped asking it (`brain.danger_floor`): the
+labels are how the floor is measured — the hold-out set scores a checkpoint's gate against it — and
+they are what showed the trade. Three fine-tunes raised gate recall to 0,87-0,89 and each one cost
+2,5-3,8 pp of intent, including a corpus with no intent row at all (G2). The head cannot be moved
+on one `choice` question without moving the other, which is why the gate left the head.
+
 The heuristic is a *floor*, not a fallback. A logged `no` while the state is unambiguously
 dangerous is exactly the zero-shot gate mis-calibration this dataset exists to fix (live: a
 tick at 0.3 health with a spider in range still answered `no`), so trusting that answer would
@@ -52,22 +58,25 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .actions import CRITERIA
-from .brain import DANGER_Q, INTENT_QID, DANGER_QID, intent_question
+from .brain import (DANGER_BAND_M, DANGER_DEFER_HEALTH, DANGER_DEFER_M, DANGER_FLOOR_HEALTH,
+                    DANGER_Q, DANGER_QID, INTENT_QID, danger_floor, intent_question)
 from .perception import EAT_HUNGER, GameState
 from .verify import progressed as _progressed
 
 # Heuristic `in_danger` label, used only when a state carries no logged Laya answer. Mirrors the
 # criteria text: a hostile close enough to be hitting the bot, or health low enough that the next
-# hit is fatal.
-DANGER_CLOSE_M = 4.0
-DANGER_LOW_HEALTH = 8.0
+# hit is fatal. The four values are the loop's own (`brain.danger_floor`), imported rather than
+# restated here: the gate the loop computes and the label the loop is scored against are one
+# definition, and a drift between them would show up as a training signal that is not a fact.
+DANGER_CLOSE_M = DANGER_DEFER_M
+DANGER_LOW_HEALTH = DANGER_FLOOR_HEALTH
 # The *ceiling* the floor above pairs with: a state this safe is labelled `no` even if the gate
 # answered `yes`. Deliberately wider than the loop's defer radius (`brain.DANGER_DEFER_M`, contact
 # range since run13): the loop must not stand aside for a merely mid-range mob, but in that same
 # ambiguous band the label should still let the gate's own answer stand rather than force `no`.
 # Between the floor and this ceiling the logged answer wins.
-DANGER_SAFE_M = 8.0
-DANGER_SAFE_HEALTH = 15.0
+DANGER_SAFE_M = DANGER_BAND_M
+DANGER_SAFE_HEALTH = DANGER_DEFER_HEALTH
 # The hunger floor, third leg of the state floor: `EAT_HUNGER` is the same value the candidates
 # and the narrative use (`perception.EAT_HUNGER`, `_food_band`), so the label cannot call a state
 # dangerous on a threshold the loop does not act on. Hunger alone is not danger — a starving bot
@@ -285,27 +294,14 @@ def _min_hostile_distance(state: dict) -> float | None:
 
 
 def _heuristic_danger(state: dict) -> bool:
-    """State-only danger: fatal health, a hostile inside contact range, or hunger that something
-    close can spend.
+    """The gate's floor on a logged state dict: `brain.danger_floor`, with the nearest hostile read
+    out of the logged `hostiles` list.
 
-    The hunger leg is deliberately conditional. Below `DANGER_HUNGER` the bot neither eats by
-    reflex nor regenerates, which is a hazard only while a hit is on the table: a wounded bot
-    (regeneration already off, so nothing repairs the next hit) or a known hostile inside the
-    band. Hunger on its own — a starving bot with a full belly of room around it — stays out of
-    the floor, because calling it danger would train the gate to flinch at dinner.
+    The loop computes its gate through the same function, so a label and a runtime decision cannot
+    disagree about what danger means. The hunger leg is conditional for the reason given there:
+    calling a starving bot on a safe ledge dangerous would train the gate to flinch at dinner.
     """
-    health = state.get("health")
-    if isinstance(health, (int, float)) and health < DANGER_LOW_HEALTH:
-        return True
-    d = _min_hostile_distance(state)
-    if d is not None and d <= DANGER_CLOSE_M:
-        return True
-    food = state.get("food")
-    if not isinstance(food, (int, float)) or food >= DANGER_HUNGER:
-        return False
-    if isinstance(health, (int, float)) and health < DANGER_SAFE_HEALTH:
-        return True
-    return d is not None and d <= DANGER_SAFE_M
+    return danger_floor(state.get("health"), state.get("food"), _min_hostile_distance(state))
 
 
 def _clearly_safe(state: dict) -> bool:

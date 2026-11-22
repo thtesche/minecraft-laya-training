@@ -8,10 +8,12 @@ from .actions import (CRITERIA, DEFER_QUIET_TICKS, RECOVER_HEALTH, _must_eat,
                       _recovery_owed)
 from .config import LLMConfig, LayaConfig
 from .observer import DEATH_TRAPS
-from .perception import INVENTORY_SLOTS, _PHASE_ROWS, phase_brief, phase_persona
+from .perception import EAT_HUNGER, INVENTORY_SLOTS, _PHASE_ROWS, phase_brief, phase_persona
 
-# Two decisions per tick, one forward pass:
-#   in_danger  - binary gate; a reliable zero-shot signal. Yes -> defer to the survival policy.
+# Two decisions per tick:
+#   in_danger  - binary gate, computed from the perceived state (`danger_from_state`). Yes -> defer
+#                to the survival policy. It is no longer a model question: see the note above
+#                `danger_floor`.
 #   intent     - choose among the actions whose preconditions already hold (built at runtime).
 # A `danger` score is added purely for logging / later head training.
 DANGER_QID = "in_danger"
@@ -32,14 +34,66 @@ DANGER_SCORE = {
     "criteria": ["none", "low", "high", "critical"],
 }
 
-# The zero-shot gate answers from the narrative, which can only say a hostile is "within 16
-# blocks" - it cannot tell a mob across the room from one in contact, so it reads a merely
-# loaded mob as danger. Live (run7b) a zombie 9-15 m away in a cave kept it answering `yes`,
-# and `yes` defers the tick unconditionally: the server policy had nothing to do (health and
-# hunger full, no contact) while the bot stood still at diamond depth tick after tick. The band
-# below is the runtime guard: a `yes` only yields the tick when the body is genuinely at risk,
-# so the loop keeps working otherwise. The server reflexes still guard contact independently of
-# this gate, so the loop only has to stand aside in *contact* range, or when health is low.
+# The gate is a computed fact, not a model answer.
+#
+# Three fine-tunes measured it (G1, G1b, G2, 3 repeats each, 1849 hold-out items): raising the
+# gate's `yes` recall out of 0,702 works — 0,87-0,89 — and costs 2,5-3,8 pp of intent accuracy
+# every time. G2 settled why: a corpus containing *no* intent row at all still lost intent, at the
+# same gate gain. `in_danger` and `intent` are both `choice` questions on one head, so any fine-tune
+# that moves the gate moves intent, whatever the label mix. The gate gain is real and the price is
+# structural.
+#
+# But the gate's gold labels were never model judgements: they are `danger_floor` below, applied to
+# the logged state. A question whose answer we can compute exactly, asked of a head that gets it
+# wrong 30 % of the time and pays for every correction in another head's accuracy, is not worth
+# asking. So the loop reads the floor off the perceived state instead, and the head is left to the
+# one decision it is actually needed for: intent. Recall on the floor's own definition is 1,0 by
+# construction, intent is untouched, and no checkpoint is involved.
+#
+# `DANGER_Q` stays for two things: the dataset and hold-out sets still label gate rows (that is how
+# the floor is documented and measured), and a `decide` call with no perception has nothing to
+# compute from, so it keeps asking.
+DANGER_FLOOR_HEALTH = 8.0     # below this the next hit is fatal
+DANGER_BAND_M = 8.0           # a hostile this close can spend a starving body
+DANGER_HUNGER = EAT_HUNGER    # the same floor the candidates and the narrative use
+
+
+def danger_floor(health: Any, food: Any, nearest: Any) -> bool:
+    """The gate's floor on raw state values: fatal health, a hostile in contact range, or hunger
+    below the eating floor *while* something close can spend it.
+
+    The hunger leg is deliberately conditional. Below `DANGER_HUNGER` the bot neither eats by
+    reflex nor regenerates, which is a hazard only while a hit is on the table: the body is already
+    wounded (below `DANGER_DEFER_HEALTH`, so regeneration is off and nothing repairs the next hit)
+    or a hostile is known inside the band. Hunger on its own — a starving bot with room all around
+    it — is a feeding problem, not an attack, and stays out of the floor.
+
+    This is the definition the dataset labels with (`dataset._heuristic_danger` reads it through
+    here), so the loop and the labels cannot drift apart.
+    """
+    if isinstance(health, (int, float)) and health < DANGER_FLOOR_HEALTH:
+        return True
+    if nearest is not None and nearest <= DANGER_DEFER_M:
+        return True
+    if not isinstance(food, (int, float)) or food >= DANGER_HUNGER:
+        return False
+    if isinstance(health, (int, float)) and health < DANGER_DEFER_HEALTH:
+        return True
+    return nearest is not None and nearest <= DANGER_BAND_M
+
+
+def danger_from_state(gs: Any) -> bool:
+    """`danger_floor` read off a perceived state."""
+    return danger_floor(getattr(gs, "health", None), getattr(gs, "food", None),
+                        getattr(gs, "nearest_hostile", None))
+
+# A `yes` defers the tick unconditionally, so a `yes` the body does not need freezes the loop.
+# That is what the zero-shot gate did (run7b: a zombie 9-15 m away in a cave, health and hunger
+# full, the bot standing still at diamond depth tick after tick), and the band below was built as
+# the runtime guard against it. The gate no longer asks the model, so the false `yes` from a
+# narrative it cannot read is gone - but the band still earns its keep on true ones: contact range
+# where the server reflex fell silent (run86), a body shut in a pocket, a meal the loop has to eat
+# itself. It now decides whether a floor `yes` really hands the tick to the survival policy.
 #
 # run13 widened this to 8 m and paid for it: a skeleton/creeper hovering 5-8 m - close enough to
 # shoot, never closing to a hit - deferred ~60 ticks while the policy idled and the loop froze in
@@ -47,7 +101,7 @@ DANGER_SCORE = {
 # (`DANGER_CLOSE_M`); only the labelling ceiling stays wider (see `dataset.DANGER_SAFE_M`).
 DANGER_DEFER_M = 4.0
 DANGER_DEFER_HEALTH = RECOVER_HEALTH
-DANGER_BAND_NOTE = "danger band: no mob in range -> keep working"
+DANGER_BAND_NOTE = "danger band: the policy owns nothing this tick -> keep working"
 # Contact range is still no proof of a fight. run86 stood at a fortress blaze spawner with
 # blazes at 2-4 m that no longer attacked: the server's reflex fell silent at 20:25:33 (health
 # and hunger full, `busy` false) and the loop deferred 120+ ticks without moving until the run
@@ -159,20 +213,24 @@ class Brain:
         self.router = Router(**kwargs)
         self._embed_fn = None
 
-    def _questions(self, candidates: list[str]) -> dict[str, dict]:
-        questions: dict[str, dict] = {DANGER_QID: DANGER_Q, "danger": DANGER_SCORE}
+    def _questions(self, candidates: list[str], gs: Any = None) -> dict[str, dict]:
+        """The gate is computed, so it is only asked when there is no state to compute it from."""
+        questions: dict[str, dict] = {"danger": DANGER_SCORE}
+        if gs is None:
+            questions[DANGER_QID] = DANGER_Q
         if len(candidates) > 1:
             questions[INTENT_QID] = intent_question(candidates)
         return questions
 
     def decide(self, state: str, candidates: list[str], gs: Any = None) -> Decision:
-        """One forward pass: the danger gate, then the intent over the eligible labels.
+        """One forward pass: the intent over the eligible labels, with the danger gate computed.
 
-        `gs` (the perceived state) bounds the gate: a `yes` from a merely distant mob is
-        rewritten to `no` so the loop keeps working (see `danger_matters`). Callers without a
-        state, and tests, keep the unconditional defer by leaving it `None`.
+        `gs` (the perceived state) is the gate: `danger_from_state` decides `in_danger`, and
+        `danger_matters` then decides whether that `yes` really hands the tick to the survival
+        policy (see the band above). A caller with no state, and the tests, keep the old path: the
+        gate is asked, and its `yes` defers unconditionally.
         """
-        questions = self._questions(candidates)
+        questions = self._questions(candidates, gs)
         kwargs: dict[str, Any] = {}
         if self._cfg.model:
             kwargs["model"] = self._cfg.model
@@ -189,10 +247,20 @@ class Brain:
             if isinstance(ans, dict) and ans.get("probabilities")
         }
 
-        in_danger = answers.get(DANGER_QID, {}).get("choice") == "yes"
+        if gs is None:
+            in_danger = answers.get(DANGER_QID, {}).get("choice") == "yes"
+        else:
+            in_danger = danger_from_state(gs)
+            # Keep the log's shape: the run log still carries an `in_danger` answer per tick, now
+            # the value the loop computed. The dataset reads it as the gate's own answer, and the
+            # floor outranks it there, so a band release below cannot turn a dangerous tick into a
+            # `no` label.
+            answers = {**answers, DANGER_QID: {"choice": "yes" if in_danger else "no",
+                                               "computed": True}}
         band = in_danger and not danger_matters(gs)
         if band:
-            # The gate over-read a distant mob; keep working instead of standing aside.
+            # The floor says danger, but nothing the survival policy can do owns this tick;
+            # keep working instead of standing aside.
             in_danger = False
         if in_danger and "enter_portal" not in candidates:
             # Danger defers to the survival policy, except when entering the portal is ready:

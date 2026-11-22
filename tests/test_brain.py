@@ -7,7 +7,9 @@ from unittest import mock
 
 from mlaya.actions import CRITERIA, _must_eat
 from mlaya import brain
-from mlaya.brain import (DANGER_BAND_NOTE, DANGER_DEFER_HEALTH, DANGER_DEFER_M, DANGER_QID,
+from mlaya.perception import EAT_HUNGER
+from mlaya.brain import (DANGER_BAND_M, DANGER_BAND_NOTE, DANGER_DEFER_HEALTH, DANGER_DEFER_M,
+                         DANGER_FLOOR_HEALTH, DANGER_QID,
                         DEFER_QUIET_TICKS, INTENT_QID, Brain, System2Dialogue,
                         _failure_diagnostics, _plan_steps,
                         _review_situation, _system2_state_view, danger_matters,
@@ -32,8 +34,9 @@ def _brain(answers: dict) -> Brain:
     return brain
 
 
-def _gs(health: float = 20.0, nearest: float | None = None) -> SimpleNamespace:
-    return SimpleNamespace(health=health, nearest_hostile=nearest)
+def _gs(health: float = 20.0, nearest: float | None = None,
+        food: float | None = None) -> SimpleNamespace:
+    return SimpleNamespace(health=health, nearest_hostile=nearest, food=food)
 
 
 def _gate_yes(intent: str = "mine_diamond") -> dict:
@@ -41,37 +44,55 @@ def _gate_yes(intent: str = "mine_diamond") -> dict:
 
 
 class DangerBandTest(unittest.TestCase):
-    """The gate defers unconditionally on `yes`, so a yes it drew from a merely distant mob
-    froze run7b at diamond depth (health and hunger full, server policy idle). The band keeps
-    the loop working unless the body is really at risk."""
+    """A gate `yes` defers the tick unconditionally, so a `yes` the body does not need freezes the
+    loop (run7b stood still at diamond depth on a zombie 9-15 m off). The gate is computed now, so
+    the band no longer absorbs a mis-read narrative — it decides whether a floor `yes` really hands
+    the tick to the survival policy."""
 
-    def test_far_mob_with_health_in_hand_keeps_working(self) -> None:
+    def test_a_far_mob_with_health_in_hand_is_not_danger(self) -> None:
+        # The old false `yes` cannot happen any more: nothing is asked, the state says safe.
         decision = _brain(_gate_yes()).decide(
-            "narrative", ["mine_diamond", "hunt_food"], _gs(20.0, 14.0))
+            "narrative", ["mine_diamond", "hunt_food"], _gs(20.0, 14.0, 20.0))
         self.assertFalse(decision.deferred)
         self.assertEqual(decision.action_label, "mine_diamond")
-        self.assertEqual(decision.note, DANGER_BAND_NOTE)
+        self.assertEqual(decision.note, "")
 
     def test_close_mob_hands_the_tick_to_the_policy(self) -> None:
         decision = _brain(_gate_yes()).decide(
-            "narrative", ["mine_diamond", "hunt_food"], _gs(20.0, DANGER_DEFER_M))
+            "narrative", ["mine_diamond", "hunt_food"], _gs(20.0, DANGER_DEFER_M, 20.0))
         self.assertTrue(decision.deferred)
         self.assertIsNone(decision.action_label)
 
     def test_a_mid_range_mob_keeps_working(self) -> None:
         # run13 froze ~60 ticks on a skeleton/creeper hovering 5-8 m: in shooting range, never
         # closing to a hit, so the survival policy idled while the loop stood aside. Only contact
-        # range may hand the tick over now, so a mob at 6 m keeps the loop working.
+        # range may hand the tick over, so a mob at 6 m keeps the loop working even though the
+        # hunger leg of the floor called it danger.
         decision = _brain(_gate_yes()).decide(
-            "narrative", ["mine_diamond", "hunt_food"], _gs(20.0, 6.0))
+            "narrative", ["mine_diamond", "hunt_food"], _gs(20.0, 6.0, EAT_HUNGER - 1))
         self.assertFalse(decision.deferred)
         self.assertEqual(decision.action_label, "mine_diamond")
         self.assertEqual(decision.note, DANGER_BAND_NOTE)
 
     def test_low_health_hands_the_tick_to_the_policy(self) -> None:
         decision = _brain(_gate_yes()).decide(
-            "narrative", ["mine_diamond", "hunt_food"], _gs(DANGER_DEFER_HEALTH - 0.1, 14.0))
+            "narrative", ["mine_diamond", "hunt_food"], _gs(DANGER_FLOOR_HEALTH - 0.1, 14.0, 20.0))
         self.assertTrue(decision.deferred)
+
+    def test_the_gate_is_not_asked_when_a_state_can_be_read(self) -> None:
+        asked = []
+
+        class _Spy(_Router):
+            def predict(self, state, questions, **kwargs):
+                asked.extend(questions)
+                return super().predict(state, questions, **kwargs)
+
+        b = object.__new__(Brain)
+        b._cfg = SimpleNamespace(model=None, max_len=None, min_confidence=None)
+        b.router = _Spy(_gate_yes())
+        b.decide("narrative", ["mine_diamond", "hunt_food"], _gs(20.0, 14.0, 20.0))
+        self.assertNotIn(DANGER_QID, asked)
+        self.assertIn(INTENT_QID, asked)
 
     def test_no_state_keeps_the_unconditional_defer(self) -> None:
         decision = _brain(_gate_yes()).decide("narrative", ["mine_diamond", "hunt_food"])
@@ -80,9 +101,44 @@ class DangerBandTest(unittest.TestCase):
     def test_a_gate_no_is_not_banded(self) -> None:
         answers = {DANGER_QID: {"choice": "no"}, INTENT_QID: {"choice": "mine_diamond"}}
         decision = _brain(answers).decide(
-            "narrative", ["mine_diamond", "hunt_food"], _gs(20.0, 14.0))
+            "narrative", ["mine_diamond", "hunt_food"], _gs(20.0, 14.0, 20.0))
         self.assertFalse(decision.deferred)
         self.assertEqual(decision.note, "")
+
+
+class DangerFloorTest(unittest.TestCase):
+    """The gate the loop computes (`danger_floor`), which is also the label the dataset uses."""
+
+    def test_fatal_health_alone(self) -> None:
+        self.assertTrue(brain.danger_floor(DANGER_FLOOR_HEALTH - 0.1, 20.0, None))
+        self.assertFalse(brain.danger_floor(DANGER_FLOOR_HEALTH, 20.0, None))
+
+    def test_contact_range_alone(self) -> None:
+        self.assertTrue(brain.danger_floor(20.0, 20.0, DANGER_DEFER_M))
+        self.assertFalse(brain.danger_floor(20.0, 20.0, DANGER_DEFER_M + 0.1))
+
+    def test_hunger_only_counts_while_something_can_spend_it(self) -> None:
+        # wounded: regeneration off, so the next hit is not healed
+        self.assertTrue(brain.danger_floor(DANGER_DEFER_HEALTH - 0.1, EAT_HUNGER - 1, None))
+        # a hostile in the band: the hunger is what the next hit costs
+        self.assertTrue(brain.danger_floor(20.0, EAT_HUNGER - 1, DANGER_BAND_M))
+        # a starving bot alone on a safe ledge is a feeding problem, not an attack
+        self.assertFalse(brain.danger_floor(20.0, EAT_HUNGER - 1, DANGER_BAND_M + 0.1))
+        self.assertFalse(brain.danger_floor(20.0, EAT_HUNGER, None))
+
+    def test_unknown_hunger_does_not_trip_the_hunger_leg(self) -> None:
+        self.assertFalse(brain.danger_floor(20.0, None, None))
+
+    def test_the_dataset_label_is_the_same_function(self) -> None:
+        """The label the dataset writes and the gate the loop computes are one function."""
+        from mlaya import dataset as ds
+        # `hostiles` rows are `[name, ?, distance]` in the log (`dataset._min_hostile_distance`).
+        for health, food, dist in ((6.0, 20.0, None), (20.0, 20.0, 3.0), (12.0, 9.0, None),
+                                   (20.0, 9.0, 6.0), (20.0, 20.0, 14.0), (20.0, None, None)):
+            state = {"health": health, "food": food,
+                     "hostiles": [] if dist is None else [["zombie", 12.0, dist]]}
+            self.assertEqual(ds._heuristic_danger(state),
+                             brain.danger_floor(health, food, dist), state)
 
 
 class DangerMattersTest(unittest.TestCase):
