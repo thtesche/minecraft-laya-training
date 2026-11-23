@@ -12720,5 +12720,142 @@ class LabelRegistryTest(unittest.TestCase):
         self.assertFalse(sorted(offered - set(CRITERIA)))
 
 
+class StarvationCrossTest(unittest.TestCase):
+    """An Overworld that cannot feed the bot sends it through the gate to the mushrooms.
+
+    Live, run300 it172-183: no edible item in the pack or the chest, the nearest food animal a
+    chicken at 102 m against a 64 m day reach, no mushroom in the scan, and the run slept twice
+    through the night at food 2. The gate that kept it out of the Nether was the spare diamond
+    pickaxe and the 24-item larder - thrift for a fortress haul, not safety - standing between the
+    bot and the one food source its Overworld does not have.
+    """
+
+    def _hungry_at_base(self, **inv) -> GameState:
+        """The full Nether kit, one pickaxe, an empty larder, a burning gate at the base."""
+        g = geared(golden_helmet=1, bowl=4, diamond_pickaxe=1, **inv)
+        g.base = (-46, 71, -5)
+        g.pos = [-46.5, 72.0, -6.5]
+        g.nether_gate = (-46, 72, -6)
+        g.portal_lit = True
+        g.bed_pos = (-46, 72, -7)
+        g.chest_pos = (-47, 72, -3)
+        g.nether_entered = True
+        g.food = 2.0
+        g.health = 17.1
+        return g
+
+    def test_the_empty_overworld_opens_the_crossing(self) -> None:
+        from mlaya.actions import _nether_departure_ready, _starvation_cross_open
+        from mlaya.actions.predicates import _expedition_ready
+
+        g = self._hungry_at_base()
+        self.assertTrue(_starvation_cross_open(g))
+        # One pickaxe instead of two, and no larder at all: the kit is what makes it survivable.
+        self.assertTrue(_expedition_ready(g), "a dark gate makes the food branch unreachable")
+        self.assertTrue(_nether_departure_ready(g))
+
+    def test_the_crossing_is_offered_and_resolves(self) -> None:
+        from mlaya.actions import planner
+
+        g = self._hungry_at_base()
+        g.resources = {"nether_portal": [BlockHit("nether_portal", "nether_portal",
+                                                  -46, 72, -6, 2.0)]}
+        self.assertIn("enter_portal", planner.candidates(g))
+        action = planner.resolve("enter_portal", g)
+        self.assertIsNotNone(action, "the label the phase offers must not resolve to None")
+
+    def test_food_the_base_could_hand_over_keeps_the_gate_shut(self) -> None:
+        from mlaya.actions import _starvation_cross_open
+
+        # In the chest rather than the pack: `take_stored_food` is the step, not a crossing.
+        g = self._hungry_at_base()
+        g.banked = {"cooked_mutton": 12}
+        self.assertFalse(_starvation_cross_open(g))
+
+        # A herd inside the daylight reach: the hunt is the meal.
+        g = self._hungry_at_base()
+        g.mobs = [("cow", "animal", 3, 22.0)]
+        self.assertFalse(_starvation_cross_open(g))
+
+        # A mushroom already in reach: the pantry step is the meal.
+        g = self._hungry_at_base(red_mushroom=2, brown_mushroom=2)
+        self.assertFalse(_starvation_cross_open(g), "a pack that can brew a stew does not cross for one")
+
+    def test_the_kit_stays_required(self) -> None:
+        from mlaya.actions import _starvation_cross_open
+
+        for missing in ("golden_helmet", "bowl"):
+            g = self._hungry_at_base()
+            g.inventory.pop(missing)
+            self.assertFalse(_starvation_cross_open(g), f"{missing} is not thrift")
+
+        g = self._hungry_at_base()
+        g.tools = {"pickaxe": "iron", "sword": "diamond"}
+        g.armor = {}
+        self.assertFalse(_starvation_cross_open(g), "a bot without the diamond kit is not a Nether trip")
+
+        g = self._hungry_at_base()
+        g.bed_pos = None
+        self.assertFalse(_starvation_cross_open(g), "a death with no bed respawns at world spawn")
+
+        g = self._hungry_at_base(cobblestone=50, calcite=40, gravel=40, bone=30)
+        g.slots_used = 35
+        self.assertFalse(_starvation_cross_open(g), "a pack with no room collects no mushrooms")
+
+    def test_the_completion_latch_does_not_shut_a_starving_bot_out(self) -> None:
+        # run300 carried eight blaze powder and four eyes: the powder goal is met, and the latch
+        # closed the gate on a bot with nothing to eat.
+        from mlaya.actions import nether_expedition_complete, nether_expedition_open
+
+        g = self._hungry_at_base(blaze_powder=8, ender_eye=4)
+        self.assertTrue(nether_expedition_complete(g))
+        self.assertTrue(nether_expedition_open(g), "the food goal is one the latch does not know about")
+
+    def test_the_haul_banks_before_the_crossing(self) -> None:
+        # Powder riding in the pack holds the departure gate shut (`_nether_haul_home`), so the
+        # tick at the chest banks it first and the gate opens on the next.
+        from mlaya.actions import planner
+
+        g = self._hungry_at_base(blaze_powder=8, ender_eye=4)
+        self.assertEqual(["stow_blaze_powder"], planner.candidates(g))
+
+        g.inventory.pop("blaze_powder")
+        self.assertIn("enter_portal", planner.candidates(g))
+
+    def test_an_unbanked_haul_reopens_the_chain_that_holds_its_lid(self) -> None:
+        # Live, run300 it181-183: eight powder carried, the chest two blocks off, `enter_portal`
+        # refused on the haul while `stow_blaze_powder` - a step of that same chain - was never
+        # offered, because the completion latch had shut it.
+        from mlaya.actions import nether_expedition_complete, nether_expedition_open, planner
+
+        g = self._hungry_at_base(blaze_powder=8, ender_eye=4)
+        g.food = 19.0
+        g.mobs = [("cow", "animal", 3, 22.0)]
+        self.assertTrue(nether_expedition_complete(g))
+        self.assertTrue(nether_expedition_open(g), "a haul the lid has not taken is not a finished trip")
+        self.assertIn("stow_blaze_powder", planner.candidates(g))
+
+    def test_the_mushroom_walk_outranks_the_walk_home(self) -> None:
+        from mlaya.actions import planner, _nether_food_walk_wanted, _recovery_steps
+
+        g = geared(golden_helmet=1, bowl=4, diamond_pickaxe=1)
+        g.dimension = "nether"
+        g.food = 1.0
+        g.health = 12.0
+        g.nether_entered = True
+        g.resources = {"brown_mushroom": [BlockHit("brown_mushroom", "brown_mushroom",
+                                                   -10, 80, 40, 12.0)],
+                       "red_mushroom": [BlockHit("red_mushroom", "red_mushroom",
+                                                 -12, 80, 42, 14.0)]}
+        self.assertEqual(["gather_mushrooms"], _recovery_steps(g),
+                         "the meal is the recovery: a loaded mushroom beats the walk home")
+        self.assertEqual(["gather_mushrooms"], planner.candidates(g))
+
+        # Fed enough to keep fighting: the wave's own ordering stands.
+        g.inventory["cooked_beef"] = 8
+        self.assertFalse(_nether_food_walk_wanted(g))
+        self.assertNotEqual(["gather_mushrooms"], _recovery_steps(g))
+
+
 if __name__ == "__main__":
     unittest.main()

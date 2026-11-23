@@ -267,6 +267,12 @@ def _recovery_steps(gs: GameState) -> list[str]:
     # has. run93 stood at 9.4 health, hunger 7, nine rods already in the pack and nothing edible:
     # recovery fell through to `explore`, the bot wandered the Nether ~70 ticks, and a blaze
     # burned it down at 4.2 health - the rods and the diamond kit lost with it.
+    if _nether_food_walk_wanted(gs):
+        # The meal is the recovery: a loaded mushroom 15 m off beats the few hundred blocks back
+        # through the gate, because the Overworld the walk home ends in is the place that had
+        # nothing to eat (live, run300 it172-183: no edible item anywhere, and recovery could only
+        # say go home).
+        return ["gather_mushrooms"]
     if _in_nether(gs):
         return ["leave_nether"]
     if gs.base is not None and not _at_base(gs):
@@ -2255,6 +2261,78 @@ def _pack_room_for_haul(gs: GameState) -> bool:
     return gs.slots_used < INVENTORY_NEAR_FULL
 
 
+def _starvation_cross_open(gs: GameState) -> bool:
+    """The crossing the Overworld owes a bot it cannot feed: the Nether's mushrooms are the meal.
+
+    Live, run300 it172-183: the pack held no edible item at all, the nearest food animal was a
+    chicken at 102 m against a 64 m day reach and a 16 m night one, no mushroom was loaded in the
+    scan, and the run slept twice through the night at food 2 while `hunt_food` was refused
+    `[HUNT_TARGET_NOT_LOADED]`. The gate that kept it out of the Nether was not a safety gate: the
+    spare diamond pickaxe (`NETHER_PICKAXES`) and the 24-item larder (`_nether_food_secured`) are
+    thrift for a fortress haul, and a bot with nothing to eat has no fortress haul to lose. Both
+    legs stand in the way of the one food source that never runs out and never walks away.
+
+    What stays required, and why each one is not thrift:
+
+    * `_gear_ready` - the diamond sword, the four armour pieces actually worn, the shield, and one
+      diamond pickaxe. Piglins, blazes and a ghast in the open are what a crossing meets, and this
+      is the kit that survives them.
+    * the gold helmet, worn or carried - piglin neutrality, the one piece a Nether death cannot be
+      re-bought.
+    * a bed - `_bed_available`, so a gate can light for a run that has not laid one yet, and
+      `_bed_at_base` on the crossing itself (which `_nether_departure_ready` asks for on its own):
+      a death down there respawns at world spawn, hundreds of blocks from the gate (run223), and a
+      starving bot cannot afford that walk twice.
+    * `_pack_room_for_haul` - the trip is for food; a full pack collects none of it (run199).
+    * `_bowl_available` - a raw mushroom is not food. A stew is one bowl plus one red and one brown
+      mushroom, and the bowl comes back from every meal, so the crossing has to carry the one thing
+      the Nether does not grow.
+    * the whole larder - pack and the chest's bank (`_total_edible`) - below `NETHER_FOOD_EMERGENCY_FLOOR`,
+      and neither an animal nor a mushroom walkable from where it stands: a base that could feed the
+      bot is `take_stored_food`'s job, not a crossing. The same "no source in reach" rule
+      `_food_reserve_met` and `_nether_food_secured` already follow, so this cannot reopen a run that
+      merely has not hunted yet.
+
+    The gate may light for this (`_expedition_ready`), because a dark gate makes the whole branch
+    unreachable: a run that never had the second pickaxe can never go and get the food. The
+    accidental-crossing hazard that put the spare pickaxe on the lighting gate (run53 walked through
+    its own burning gate mid-`cook_food`) is answered by `_gear_ready` standing here instead - the
+    kit, not the count, is what makes an unintended crossing survivable.
+    """
+    if not _overworld(gs) or not _gear_ready(gs):
+        return False
+    if not (_has(gs.inventory, GOLD_HELMET_ITEM) or _worn(gs, GOLD_HELMET_ITEM)):
+        return False
+    if not (_bed_available(gs) or _bed_at_base(gs)) or not _pack_room_for_haul(gs):
+        return False
+    if not _bowl_available(gs):
+        return False
+    if _total_edible(gs) >= NETHER_FOOD_EMERGENCY_FLOOR:
+        return False
+    return not (_food_source_in_reach(gs) or _stew_source_in_reach(gs))
+
+
+def _nether_food_walk_wanted(gs: GameState) -> bool:
+    """Down there with nothing to eat: the mushroom walk comes before the walk home.
+
+    `_nether_must_return` ends a trip on `gs.food < NETHER_RETURN_FOOD`, and for a rod haul that is
+    right - the rods aboard are worth more than the next fight. A food trip has nothing aboard: the
+    crossing that just happened carried an empty pack, and the return walk through the gate is a
+    few hundred blocks of walking with no meal at either end of it, because the Overworld is exactly
+    the place that had no food (live, run300 it172-183: no edible item, no animal inside the reach,
+    no mushroom in the scan). The mushroom does not run away and does not despawn, so a loaded one
+    is a meal the walk will find; a stew is one bowl and two mushrooms, and the bowl comes back.
+
+    Only the emergency asks for this: at or above `NETHER_FOOD_EMERGENCY_FLOOR` carried, the waves
+    keep their own ordering and the return rule stands.
+    """
+    if not _in_nether(gs):
+        return False
+    if _edible_count(gs.inventory) >= NETHER_FOOD_EMERGENCY_FLOOR:
+        return False
+    return _mushroom_pantry_wanted(gs)
+
+
 def _nether_departure_ready(gs: GameState) -> bool:
     """Whether the Overworld gate is the bot's next job and it has to be standing at the base.
 
@@ -2297,12 +2375,16 @@ def _nether_departure_ready(gs: GameState) -> bool:
     own gate while cooking, the teleport fired mid-action, and it went down with one pickaxe and
     no crossing step at all (`cook_food` at it1782388155 in the Overworld, `the_nether` at
     it1782388156, `enter_portal` never executed). Keeping the gate dark until the trip is stocked
-    means any crossing - planned or accidental - carries the kit.
+    Keeping the gate dark until the trip is stocked means any crossing - planned or accidental -
+    carries the kit. The food emergency is the exception the run300 night wrote about above: it
+    crosses on the kit and the bowl instead of the second pickaxe and the 24-item larder, because
+    the meal it is going for is on the other side of the gate.
     """
     return (nether_expedition_open(gs) and not _nether_haul_home(gs)
             and _overworld(gs) and _portal_lit(gs) and _expedition_ready(gs)
             and (_has(gs.inventory, GOLD_HELMET_ITEM) or _worn(gs, GOLD_HELMET_ITEM))
-            and _nether_food_secured(gs) and _pack_room_for_haul(gs)
+            and (_nether_food_secured(gs) or _starvation_cross_open(gs))
+            and _pack_room_for_haul(gs)
             and _bed_at_base(gs))
 
 
@@ -3146,7 +3228,14 @@ def _expedition_ready(gs: GameState) -> bool:
     pack is a haul a single blaze takes back, and the loop has no other place to put it. run220
     crossed at it181 with sixteen powder carried and no chest ever built, because `place_chest` was
     only ever an offer next to `enter_portal` and the crossing took the tick.
+
+    The food emergency is the one case that lights without the spare pickaxe (`_starvation_cross_open`):
+    a run that never had the second pickaxe would otherwise never reach the one food source its
+    Overworld does not have, and the kit `_gear_ready` checks is what makes the crossing survivable
+    whether it happens on purpose or by accident.
     """
+    if _starvation_cross_open(gs):
+        return _portal_built(gs) and _base_storage_ready(gs)
     return (_expedition_prepared(gs)
             and gs.inventory.get("diamond_pickaxe", 0) >= NETHER_PICKAXES
             and _base_storage_ready(gs))
@@ -4987,10 +5076,16 @@ def nether_expedition_open(gs: GameState) -> bool:
     The pearl waves are the second reopener (`_nether_pearl_wave_wanted`): once the rod haul is
     stowed the chain reopens for the pearl trips, the Nether side running the pearl ladder rather
     than the blaze hunt (see `planner`).
+
+    A pack with nothing to eat is the third (`_starvation_cross_open`): the completion latch says
+    the expedition's goal is met, and that is true of the powder - but a run that cannot feed itself
+    in the Overworld has a goal the latch does not know about, and the mushrooms are down there.
+    Without this the latch shut the gate on a starving bot that had already crossed once.
     """
     return (not nether_expedition_complete(gs)
             or _nether_topup_wanted(gs)
-            or _nether_pearl_wave_wanted(gs))
+            or _nether_pearl_wave_wanted(gs)
+            or _starvation_cross_open(gs))
 
 
 def _diamond_craft_ready(gs: GameState, item: str) -> bool:

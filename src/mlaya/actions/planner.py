@@ -635,7 +635,14 @@ def candidates(gs: GameState) -> list[str]:
     # The same chain reopens for a stronghold-phase powder top-up (`nether_expedition_open`): the
     # rare case where the banked powder was lost and the eyes cannot be crafted. A fresh stow
     # closes the expedition again and clears the exhaustion latch, so the eye-crafting resumes.
-    if nether_expedition_open(gs):
+    # The Overworld side also runs on a haul the completion latch has no step for: the latch reads
+    # powder *in the Overworld* as banked while `_nether_haul_home` reads the same powder as a haul
+    # the lid has not taken, and `stow_blaze_powder` lives inside this chain - so a shut chain hid
+    # the one step that would settle it, and the departure gate stayed held by a deposit nobody was
+    # allowed to make (live, run300 it181-183: eight powder carried, the chest two blocks off).
+    # Widening the offer costs no crossing: `enter_portal` reads `_nether_departure_ready`, which
+    # still refuses one while the haul is unbanked.
+    if nether_expedition_open(gs) or (_overworld(gs) and _nether_haul_home(gs)):
         if _in_nether(gs):
             # The helmet first, and *only* the helmet: piglins attack on sight without a worn gold
             # piece, and the whole trip is fought around them, so until it is on there is no safe
@@ -736,6 +743,11 @@ def candidates(gs: GameState) -> list[str]:
                     # full of droppable junk sheds first - without a free slot the dig lands
                     # nowhere.
                     out.append("gather_scaffold")
+                elif _nether_food_walk_wanted(gs):
+                    # The trip is down here for the meal and the pack still has none: the mushroom
+                    # walk comes before the return rule, because the walk home over an empty pack
+                    # ends in the Overworld that had no food to give (`_nether_food_walk_wanted`).
+                    out.append("gather_mushrooms")
                 elif _nether_must_return(gs) and not junk_full:
                     out.append("leave_nether" if _way_home_known(gs) else "explore")
                 elif junk_full:
@@ -787,6 +799,10 @@ def candidates(gs: GameState) -> list[str]:
                     out.append("leave_nether" if _way_home_known(gs) else "explore")
                 elif _safe_blaze_hunt(gs):
                     out.append("hunt_blaze")
+                elif _nether_food_walk_wanted(gs):
+                    # The meal before the return rule: an empty pack walking home ends in the
+                    # Overworld that had nothing to eat (`_nether_food_walk_wanted`).
+                    out.append("gather_mushrooms")
                 elif (_nether_must_return(gs) and not junk_full) or _nether_hopeless(gs):
                     # Out of health, out of room, or out of chances: come home with what was got
                     # rather than die down there. The rods in the pack are already worth the trip.
@@ -883,7 +899,12 @@ def candidates(gs: GameState) -> list[str]:
                     # instead - the milestone line it is shown says "the blaze powder is banked", so
                     # the deposit reads as already done. The stuck guard keeps a lid the ground keeps
                     # refusing from owning the run.
-                    if _nether_pearl_wave_wanted(gs) and "stow_blaze_powder" not in gs.stuck_labels:
+                    if ((_nether_pearl_wave_wanted(gs) or _starvation_cross_open(gs))
+                            and "stow_blaze_powder" not in gs.stuck_labels):
+                        # The same lid the pearl wave forces, now for the food crossing: while the
+                        # powder rides in the pack `_nether_haul_home` holds the departure gate shut,
+                        # so a starving bot at its own chest banks the haul first - one tick - and the
+                        # gate it needs for the mushrooms opens on the next.
                         return ["stow_blaze_powder"]
 
     # --- The stronghold (the phase after the Nether haul) ---
