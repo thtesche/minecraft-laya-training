@@ -4301,6 +4301,22 @@ class HomeBaseTest(unittest.TestCase):
         self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (-197, -46, -97))
         self.assertEqual(a.args["items"], [{"item_name": "tuff", "count": 64}])
 
+    def test_stow_surplus_names_each_item_once(self) -> None:
+        # Live, run300 it81-110: the stow list is built from four sources, and a spare iron
+        # pickaxe is in two of them - `_surplus_besides_keep` sees anything off the whitelist,
+        # `_spare_gear` sees the tool below the diamond one being worn. The server answered the
+        # repeated name `[CONTAINER_BATCH_INCOMPLETE]` and transferred nothing at all (it109:
+        # diorite 0/3, leather 0/11, egg 0/1, sand 0/3, phantom_membrane 0/5, iron_pickaxe 0/2),
+        # so six of the seven relief ticks were lost and the pack stayed full.
+        g = self._home(self._geared(tuff=64, iron_pickaxe=1, diorite=3))
+        g.chest_pos = (-197, -46, -97)
+        g.slots_used = 34
+        items = resolve("stow_surplus", g).args["items"]
+        names = [i["item_name"] for i in items]
+        self.assertEqual(len(names), len(set(names)))
+        iron = [i for i in items if i["item_name"] == "iron_pickaxe"]
+        self.assertEqual(iron, [{"item_name": "iron_pickaxe", "count": 1}])
+
     def test_at_the_lid_the_deposit_owns_the_tick(self) -> None:
         # Live, run291 it90-93: home with 35/36 slots, the model took `search_enderman` over the
         # deposit standing on the same offer, walked 400 m out, and `go_home` called it straight

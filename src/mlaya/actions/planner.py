@@ -1103,6 +1103,28 @@ def candidates(gs: GameState) -> list[str]:
     return out
 
 
+def _merged_batch(items: list[dict]) -> list[dict]:
+    """One entry per item in a container batch, the largest count kept, order kept.
+
+    The stow list is built from four sources that can name the same thing: run300's chest batch
+    carried `iron_pickaxe` twice on six of its seven ticks — `_surplus_besides_keep` sees it as
+    anything off the whitelist, `_spare_gear` sees it as the tool below the diamond one being worn.
+    The server answers a batch with a repeated item name `[CONTAINER_BATCH_INCOMPLETE]` and
+    transfers nothing at all (it109: diorite 0/3, leather 0/11, egg 0/1, sand 0/3,
+    phantom_membrane 0/5, iron_pickaxe 0/2), so the whole relief tick is lost and the pack stays
+    full. Merging also frees the batch cap: twelve distinct rows is twelve items, not eleven items
+    and a duplicate. The count is the largest one, never the sum: every source reports the same
+    carried stack, and a summed count asks the server to move an item the pack does not hold.
+    """
+    merged: dict[str, int] = {}
+    for entry in items:
+        name = entry.get("item_name")
+        if not name:
+            continue
+        merged[name] = max(merged.get(name, 0), int(entry.get("count") or 0))
+    return [{"item_name": name, "count": count} for name, count in merged.items() if count > 0]
+
+
 def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
     """Map a Laya choice to a concrete MCP tool call, or None if preconditions fail.
 
@@ -2298,6 +2320,7 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
                  + _spare_gear(gs, inv)]
         items += _hoard_surplus(gs, inv)
         items += _bank_surplus_food(gs, inv)
+        items = _merged_batch(items)
         if not _chest_ready(gs) or not items:
             return None
         # A block sitting on the chest stops its lid (`[CHEST_BLOCKED]`): dig that exact cell
