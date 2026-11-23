@@ -12835,6 +12835,35 @@ class StarvationCrossTest(unittest.TestCase):
         self.assertTrue(nether_expedition_open(g), "a haul the lid has not taken is not a finished trip")
         self.assertIn("stow_blaze_powder", planner.candidates(g))
 
+    def test_the_meal_outranks_a_lost_piglin_pass(self) -> None:
+        # The pass rule ends the trip on the way home so the gold can be re-minted, and for a rod
+        # haul that is right. A food trip has nothing aboard, and the walk home ends where there
+        # was no food - so with the diamond kit on and a loaded mushroom in view, the meal goes
+        # first even with a bare diamond helmet on the head.
+        from mlaya.actions import planner, _piglin_pass_gone
+
+        g = self._hungry_at_base()
+        g.dimension = "nether"
+        g.armor = {s: {"item": f"diamond_{s}"} for s in ("helmet", "chestplate", "leggings", "boots")}
+        g.inventory["diamond_helmet"] = 1
+        g.inventory.pop("golden_helmet")
+        g.resources = {"brown_mushroom": [BlockHit("brown_mushroom", "brown_mushroom",
+                                                   -10, 80, 40, 12.0)],
+                       "red_mushroom": [BlockHit("red_mushroom", "red_mushroom", -12, 80, 42, 14.0)]}
+        self.assertTrue(_piglin_pass_gone(g))
+        self.assertEqual(["gather_mushrooms"], planner.candidates(g))
+
+        # No mushroom in view: the pass rule owns the tick as it did before.
+        g.resources = {"netherrack": [BlockHit("netherrack", "netherrack", -10, 80, 40, 3.0)]}
+        self.assertEqual(["leave_nether"], planner.candidates(g))
+
+        # Fed enough to keep fighting: the pass rule stands.
+        g = self._hungry_at_base(cooked_beef=8)
+        g.dimension = "nether"
+        g.resources = {"brown_mushroom": [BlockHit("brown_mushroom", "brown_mushroom",
+                                                   -10, 80, 40, 12.0)]}
+        self.assertNotIn("gather_mushrooms", planner.candidates(g))
+
     def test_the_mushroom_walk_outranks_the_walk_home(self) -> None:
         from mlaya.actions import planner, _nether_food_walk_wanted, _recovery_steps
 

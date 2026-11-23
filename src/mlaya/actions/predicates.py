@@ -2180,7 +2180,11 @@ def _mushroom_short(gs: GameState) -> str | None:
     short = [n for n in STEW_MUSHROOMS if counts[n] < MUSHROOM_CAP]
     if not short:
         return None
-    return min(short, key=lambda n: counts[n])
+    # Ties go to the kind the scan can actually see. With both stacks empty the "shorter" one is
+    # whichever the tuple lists first, and a walk for the kind nobody has loaded is a walk that
+    # `_mushroom_pantry_wanted` then refuses - while the other kind stood loaded in the scan
+    # (the shape a starving Nether trip has: one mushroom kind in view, the pack holding neither).
+    return min(short, key=lambda n: (counts[n], 0 if gs.resource_nearest(n) is not None else 1))
 
 
 def _mushroom_pantry_wanted(gs: GameState) -> bool:

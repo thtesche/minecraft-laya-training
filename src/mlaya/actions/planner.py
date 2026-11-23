@@ -676,6 +676,17 @@ def candidates(gs: GameState) -> list[str]:
             # mining it costs nothing but a pickaxe (live, run294 it200-206: the helmet broke at a
             # piglin_brute 1 block away, `explore` and `collect_drops` kept the offer for six
             # ticks, and the bot died with 16 raw gold and its diamond kit in the lava).
+            if _nether_food_walk_wanted(gs) and _gear_ready(gs) and not _nether_hopeless(gs):
+                # The meal ahead of the pass. `_piglin_pass_gone` below ends the trip on the way
+                # home so the gold can be re-minted where gold is mined safely, and for a rod haul
+                # that is right: the rods aboard are worth saving. A food trip has nothing aboard -
+                # the crossing carried an empty pack, and the walk home ends in the Overworld that
+                # had no food to give (live, run300: no edible item, no animal in reach, no mushroom
+                # in the scan). The kit is what makes the difference survivable: full diamond armour
+                # and a sword take a piglin that attacks on sight, and the mushroom is loaded ground
+                # a few metres off, not a march. At or above `NETHER_FOOD_EMERGENCY_FLOOR` carried
+                # this branch is dark and the pass rule owns the tick as it always did.
+                return ["gather_mushrooms"]
             if _piglin_pass_gone(gs):
                 home = "leave_nether" if _way_home_known(gs) else "explore"
                 # Filtered like the ladder above it: a home walk the stall guards have just
