@@ -148,7 +148,8 @@ prior prefix, so the system prefix is byte-stable for the run and the thinking t
 appended turn (`scripts/cache_probe.py` measured this). Routine ticks run light (`/no_think`,
 ~1–3 s); full reasoning is spent only on *events* — phase change, escalation, stall (few labels and
 no progress across the recent window), death. Config: `ObserverConfig` in `config.py` (no `[observer]`
-section in `config/settings.toml` yet — add one to override): Strata `qwen3.8-flash-next-q2_0`,
+section in `config/settings.toml` yet — add one to override; the model name comes from `STRATA_MODEL`
+in `.env`): Strata,
 `STRATA_API_KEY`, 16 384 output tokens for events / 1 024 for
 routine turns, 185 k input budget before the oldest turns are folded into a summary, `max_lag = 8`
 ticks before routine ticks are sampled rather than each observed; events are never skipped).
@@ -303,7 +304,7 @@ separate `--use-observer-better` override above is the opt-in live exception).
 
 1. Pick the System 2 source. The original path replays it per tick:
    `.venv/bin/python -m mlaya.cli teacher --log runs/history/decisions-runNN.jsonl`
-   asks `[llm]` (Strata `qwen3.8-flash-next-q2_0`, `STRATA_API_KEY`) the same question over the same
+   asks `[llm]` (Strata via `STRATA_MODEL` + `STRATA_API_KEY` from `.env`) the same question over the same
    candidates on every action tick with ≥2 eligible labels — a rich run is hours at ~77 s a call.
    Since run256 the cheaper path reuses the parallel observer, which already judged every tick:
    `teacher --log <decisions log> --from-observer runs/history/observer-runNN.jsonl`. The observer's

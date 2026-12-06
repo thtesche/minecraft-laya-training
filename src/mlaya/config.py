@@ -30,8 +30,11 @@ def load_env(path: Path | None = None, override: bool = False) -> bool:
 
 class LLMConfig(BaseModel):
     # System 2 escalation: the local Strata server (OpenAI-compatible), mirroring the
-    # provider configured in OpenCode. The key comes from the environment (.env).
-    model: str = "qwen3.8-flash-next-iq3_xxs"
+    # provider configured in OpenCode. The key comes from the environment (.env), and so
+    # does the model name: STRATA_MODEL in .env wins over this default and over
+    # `config/settings.toml`, because the server swaps the one model it carries now and
+    # then and a swap should not be a commit in a tracked file.
+    model: str = "qwen4-35b-a3b-ud-q4_k_xl"
     api_key_env: str = "STRATA_API_KEY"
     max_tokens: int = 4096
     base_url: str = "http://192.168.0.109:8080/v1"
@@ -58,7 +61,9 @@ class ObserverConfig(BaseModel):
     # reuses the whole prior prompt). The ceilings below are the generous ones from the Strata model
     # definition in OpenChamber (context 200k / input 185k / output 16384, reasoning high) - the live
     # System-2 `[llm]` stays at its own, tighter budget.
-    model: str = "qwen3.8-flash-next-iq3_xxs"
+    # The observer rides the same Strata server as [llm], so STRATA_MODEL in .env
+    # overrides this default and any [observer] section alike (see load_settings).
+    model: str = "qwen4-35b-a3b-ud-q4_k_xl"
     api_key_env: str = "STRATA_API_KEY"
     base_url: str = "http://192.168.0.109:8080/v1"
     max_tokens: int = 16_384          # the model's output ceiling, for the full-reasoning event turns
@@ -223,6 +228,18 @@ def _extra_models_from_env() -> dict[str, Any]:
     return data
 
 
+def _strata_model_from_env() -> str | None:
+    """The Strata model name from STRATA_MODEL, or None when unset or blank.
+
+    The server carries exactly one model and swaps it now and then; a name pinned in a
+    tracked file turns every swap into a commit, and a stale one into a silent run
+    against a model the server no longer serves. Blank means "no opinion": the file and
+    the code defaults stand.
+    """
+    raw = os.environ.get("STRATA_MODEL", "").strip()
+    return raw or None
+
+
 def load_settings(path: Path | None = None) -> Settings:
     load_env()
     path = path or CONFIG_PATH
@@ -235,4 +252,12 @@ def load_settings(path: Path | None = None) -> Settings:
     extra = _extra_models_from_env()
     if extra:
         settings.laya.extra_models = extra
+    # The same rule for the Strata model: STRATA_MODEL in .env is the one knob for the
+    # server's single model, and it feeds both of its consumers - [llm] (System 2 and its
+    # reviewer) and the observer, which share the server. The judge is OpenRouter's and
+    # stays out of it.
+    strata_model = _strata_model_from_env()
+    if strata_model:
+        settings.llm.model = strata_model
+        settings.observer.model = strata_model
     return settings

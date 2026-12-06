@@ -12,9 +12,9 @@ mine-ai-MCP.
 |---|---|
 | Language | Python ≥3.10, virtual environment via `uv` |
 | System 1 | Laya **in-process** (`laya.Router`), **zero-shot**, checkpoint `english` |
-| System 2 | Strata (local llama.cpp) `qwen3.8-flash-next-q2_0` (`max_tokens=4096`) |
+| System 2 | Strata (local llama.cpp), model from `STRATA_MODEL` in `.env` (`max_tokens=4096`) |
 | Judge | OpenRouter `nvidia/nemotron-3.5-super-vl:free` (blind verdicts in the teacher path, `OPENROUTER_API_KEY`) |
-| Observer | Strata `qwen3.8-flash-next-q2_0`, append-only story sidecar (`STRATA_API_KEY`, 16k output tokens) — opt-in |
+| Observer | Strata (same `STRATA_MODEL`), append-only story sidecar (`STRATA_API_KEY`, 16k output tokens) — opt-in |
 | Orchestration | **LangGraph** (async, `MemorySaver`) |
 | MCP | Streamable HTTP `http://localhost:25575/mcp` |
 | Knowledge | zero-shot, in the `criteria` texts; no knowledge file |

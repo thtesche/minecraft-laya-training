@@ -1,5 +1,5 @@
 [llm]
-model = "qwen3.8-flash-next-q2_0"          # Strata (local llama.cpp server), same model OpenCode uses
+model = "qwen4-35b-a3b-ud-q4_k_xl"         # Strata (local llama.cpp server); STRATA_MODEL in .env wins over this line
 api_key_env = "STRATA_API_KEY"             # key lives in the gitignored .env, never in the repo
 max_tokens = 4096                          # the model's output limit (reasoning tokens included)
 base_url = "http://192.168.0.109:8080/v1"
