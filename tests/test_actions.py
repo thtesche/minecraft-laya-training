@@ -11905,23 +11905,33 @@ class DigOutTest(unittest.TestCase):
 
     def test_each_further_try_turns_to_another_side(self) -> None:
         sides = set()
-        for attempt in range(6):
+        for attempt in range(5):
             g = gs(pos=(0.5, 64.0, 0.5), boxed_in=True, dig_out_try=attempt)
             first = resolve("dig_out", g).args["blocks"][0]
             sides.add((first["x"], first["y"], first["z"]))
         self.assertEqual(sides, {(1, 64, 0), (0, 64, 1), (-1, 64, 0), (0, 64, -1),
-                                 (0, 66, 0), (0, 63, 0)})
+                                 (0, 66, 0)})
 
-    def test_the_up_and_down_sides_are_shafts_beyond_the_body(self) -> None:
-        # A pocket sealed on the four horizontal faces but open above or below has no corridor to
-        # dig sideways. The up shaft starts above the head cell, the down shaft under the floor:
-        # the dig never asks for a cell the body itself occupies.
+    def test_the_up_side_is_a_shaft_beyond_the_body(self) -> None:
+        # A pocket sealed on the four horizontal faces but open above has no corridor to dig
+        # sideways. The up shaft starts above the head cell: the dig never asks for a cell the
+        # body itself occupies.
         up = resolve("dig_out", gs(pos=(0.5, 64.0, 0.5), boxed_in=True, dig_out_try=4))
         self.assertEqual({(c["x"], c["y"], c["z"]) for c in up.args["blocks"]},
                          {(0, 66, 0), (0, 67, 0), (0, 68, 0)})
-        down = resolve("dig_out", gs(pos=(0.5, 64.0, 0.5), boxed_in=True, dig_out_try=5))
-        self.assertEqual({(c["x"], c["y"], c["z"]) for c in down.args["blocks"]},
-                         {(0, 63, 0), (0, 62, 0), (0, 61, 0)})
+
+    def test_no_side_digs_below_the_body(self) -> None:
+        # run304 it153: `dig_out` rotated through six sides and the fifth was *down* -- and the
+        # first cell of a down shaft is the block under the bot's feet. The bot stood on a
+        # one-block netherrack plate it had placed itself, `view_blocks` had reported
+        # `below: lava` two seconds earlier, and that dig broke the plate: the body fell nine
+        # blocks into the lava and died. Down is not a side -- no try may aim at a cell below the
+        # feet, whatever the rotation reaches.
+        for attempt in range(5):
+            g = gs(pos=(0.5, 64.0, 0.5), boxed_in=True, dig_out_try=attempt)
+            cells = resolve("dig_out", g).args["blocks"]
+            self.assertTrue(all(c["y"] >= 64 for c in cells),
+                            f"dig_out_try={attempt} aimed below the feet: {cells}")
 
     def test_a_base_above_the_bot_digs_up_first(self) -> None:
         # The tunnel runs toward the anchor in three dimensions, not just in the x/z plane: a bot

@@ -24,7 +24,7 @@ from mlaya.actions import (Action, candidates, nether_expedition_complete, resol
 from mlaya.brain import Decision
 from mlaya.config import Settings
 from mlaya.graph import (Agent, BODY_BUSY_STOP, BODY_HELD_LIVE_STOP, BODY_HELD_STOP, BOXED_REPEATS, BOUNCE_WINDOW, BOUNCE_LABELS,
-                         DIG_OUT_MAX_TRIES, DEAD_END_REFUSALS, DEAD_END_STANDSTILL, HOME_ANCHOR_TICKS,
+                         DIG_OUT_MAX_TRIES, DIG_OUT_NOOP_RELEASE, DEAD_END_REFUSALS, DEAD_END_STANDSTILL, HOME_ANCHOR_TICKS,
                          LAVA_WALK_COOLDOWN, PLAN_LEDGER_TICKS, RECOVER_UNREACHABLE_REPEATS, shut_in, IDLE_REPEATS, IDLE_ESCALATE_REPEATS, PASS_TIME_LABELS,
                          ORBIT_WINDOW, PORTAL_INTENT_TICKS, STALL_ESCALATE_REPEATS, STUCK_COOLDOWN, STUCK_REPEATS,
                          WANDER_RATIO, WANDER_REPEATS, WANDER_WALK,
@@ -7664,24 +7664,35 @@ class ShutInTest(unittest.TestCase):
         agent._note_boxed(here, self._Action("dig_out"), False, refused)
         self.assertEqual((agent._boxed, agent._dig_out_tries), ((None, 0), 0))
 
-    def test_a_dig_that_broke_nothing_keeps_the_tunnel(self) -> None:
+    def test_a_dig_that_broke_nothing_keeps_the_tunnel_once(self) -> None:
         # run228 it321-326: respawned in a pocket at (-49,32,5), `get_wood` refused, `dig_out`
         # came back ok with `dug: 0` and nothing moved, and that ok dropped the latch for one
         # tick. The refused walk got the tick back, refused again, and every other tick of the
         # six was a refusal. A dig that cleared no cell -- the corridor it asked for was already
-        # air -- changed the pocket no more than the refusal before it, so the tunnel keeps the
-        # tick and turns to the next side.
+        # air -- changed the pocket no more than the refusal before it, so the first one keeps
+        # the tick and turns to the next side.
         agent = self._agent()
         here = gs(pos=(-48.33, 32.0, 5.52))
         for _ in range(BOXED_REPEATS):
             agent._note_boxed(here, self._Action("get_wood"), False, self.RUN228)
         self.assertTrue(agent._boxed[1] >= BOXED_REPEATS)
-        for n in range(1, 4):
-            agent._note_boxed(here, self._Action("dig_out"), True, "", self._dig(0),
-                              {"pos_delta": 0.0, "inventory_delta": {}})
-            self.assertEqual(agent._dig_out_tries, n)   # the side still turns
-            self.assertTrue(agent._boxed[1] >= BOXED_REPEATS)   # dig_out still owns the tick
-        self.assertEqual(agent._boxed, ((-49, 32, 5), BOXED_REPEATS))
+        agent._note_boxed(here, self._Action("dig_out"), True, "", self._dig(0),
+                          {"pos_delta": 0.0, "inventory_delta": {}})
+        self.assertEqual(agent._dig_out_tries, 1)   # the side still turns
+        self.assertTrue(agent._boxed[1] >= BOXED_REPEATS)   # one open face proves nothing yet
+        # run304 it149-152: a second no-op in a row proves a second face open -- open air is no
+        # sealed pocket, and the refusals that raised the latch are no seal `dig_out` can answer.
+        # The latch drops: the count to zero, the cell remembered, the tried-sides count kept, so
+        # the walks get the tick and a later episode does not re-dig the air.
+        agent._note_boxed(here, self._Action("dig_out"), True, "", self._dig(0),
+                          {"pos_delta": 0.0, "inventory_delta": {}})
+        self.assertEqual(agent._boxed, ((-49, 32, 5), 0))
+        self.assertEqual(agent._dig_out_tries, 2)
+        self.assertFalse(agent._boxed[1] >= BOXED_REPEATS)
+        # A refusal from the same cell climbs the count back up without restarting the sides.
+        agent._note_boxed(here, self._Action("get_wood"), False, self.RUN228)
+        self.assertEqual(agent._boxed, ((-49, 32, 5), 1))
+        self.assertEqual(agent._dig_out_tries, 2)   # the sides tried stay tried
 
     def test_a_dig_that_broke_blocks_hands_the_walk_back(self) -> None:
         agent = self._agent()
@@ -7719,15 +7730,19 @@ class ShutInTest(unittest.TestCase):
     def test_silent_digs_still_release_after_every_side_gave(self) -> None:
         # The escape hatch is unchanged: a pocket nothing can dig is handed back after
         # DIG_OUT_MAX_TRIES tries so `make_room`, `explore` and System 2 get a turn, rather than
-        # the run spending its whole budget on a wall that will not give.
+        # the run spending its whole budget on a wall that will not give. The no-op release cannot
+        # fire here because every dig that breaks blocks starts the no-op streak over: broken,
+        # air, broken, air -- eight tries of a half-giving pocket still end at the max.
         agent = self._agent()
         here = gs(pos=(-48.33, 32.0, 5.52))
         agent._boxed = ((-49, 32, 5), BOXED_REPEATS)
         for n in range(1, DIG_OUT_MAX_TRIES):
-            agent._note_boxed(here, self._Action("dig_out"), True, "", self._dig(0),
+            dug = 4 if n % 2 else 0   # odd tries break a block, even tries clear air
+            agent._note_boxed(here, self._Action("dig_out"), True, "", self._dig(dug),
                               {"pos_delta": 0.0, "inventory_delta": {}})
             self.assertEqual(agent._dig_out_tries, n)
-            self.assertTrue(agent._boxed[1] >= BOXED_REPEATS)
+            # Still latched: a no-op release would have zeroed the count (run304's fix).
+            self.assertTrue(agent._boxed[1] >= 1)
         agent._note_boxed(here, self._Action("dig_out"), True, "", self._dig(0),
                           {"pos_delta": 0.0, "inventory_delta": {}})
         self.assertEqual((agent._boxed, agent._dig_out_tries), ((None, 0), 0))

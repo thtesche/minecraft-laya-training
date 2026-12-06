@@ -160,13 +160,21 @@ TRAIL_STEP = 32.0
 # run only ended when the harness killed it. The loop says so instead.
 DEAD_END_STANDSTILL = 60
 DEAD_END_REFUSALS = 25
-# `dig_out` rotates through the six sides (`planner`): four horizontal, plus up and down. A
-# refused dig turns to the next side too, not only one that went through, so one unreachable wall
-# is not dug at forever; after this many tries every side has been gone round at least once and
-# the pocket is judged undiggable from here, so the latch drops and the tick is freed for the rest
-# of the ladder (live run101 it6-181: 176 refused digs at one east wall, the budget spent on a
-# tunnel the build reach would never give).
+# `dig_out` rotates through the five sides (`planner`): four horizontal, plus up. Down is not a
+# side -- the cell under the feet is the body's own footing (run304). A refused dig turns to the
+# next side too, not only one that went through, so one unreachable wall is not dug at forever;
+# after this many tries every side has been gone round at least once and the pocket is judged
+# undiggable from here, so the latch drops and the tick is freed for the rest of the ladder (live
+# run101 it6-181: 176 refused digs at one east wall, the budget spent on a tunnel the build reach
+# would never give).
 DIG_OUT_MAX_TRIES = 8
+# Consecutive `dig_out`s that broke nothing release the latch early (`Agent._note_boxed`): every
+# cell a dig asked for was already air, so the faces it cleared prove the pocket open, not sealed,
+# and the walk refusals that raised the latch are no seal `dig_out` can answer (live, run304
+# it149-152: four `ok` digs with `dug: 0` from a one-block perch over lava -- the fifth side,
+# down, broke the bot's own footing and the body fell nine blocks into the lava below). Two open
+# faces are two proofs; the tried-sides count stays, so a later episode does not re-dig the air.
+DIG_OUT_NOOP_RELEASE = 2
 _NO_PATH = re.compile(r"no path found after \d+ ms compute; visited (\d+) nodes"
                       r"(?:, generated \d+)?; closest node was (-?\d+),(-?\d+),(-?\d+)")
 
@@ -608,6 +616,14 @@ class Agent:
     # `_durable`: a stub agent built with `Agent.__new__` reads it through `_inject`, and `(None, 0)`
     # is exactly "no hop has been refused yet".
     _nether_hop: tuple[tuple[int, int] | None, int] = (None, 0)
+
+    # How many `dig_out`s in a row came back having broken nothing (`dug: 0`): every cell the dig
+    # asked for was already air, so the faces it cleared prove the pocket open, not sealed, and the
+    # shut-in latch is no seal `dig_out` can answer (`DIG_OUT_NOOP_RELEASE`, `_note_boxed`). Class
+    # default for the same reason as `_durable`: a stub agent built with `Agent.__new__` reads it in
+    # `_note_boxed` on the central result path, and 0 is exactly "no no-op dig counted yet". The
+    # counter is rebound (never mutated in place), so the shared default is never written.
+    _dig_out_noops: int = 0
 
     # How many times each label has been taken off the offer by a stall guard this run, and how
     # many stall/idle-triggered escalations have been spent. The count is observability only: there
@@ -4234,9 +4250,11 @@ class Agent:
         one short, so a single further refusal from the same cell digs the next side at once
         instead of after three more failed walks. A `dig_out` that broke nothing -- every cell it
         was asked to clear already air -- changes the pocket no more than the refusal before it,
-        so the count stays and the tunnel keeps the tick (live, run228 it321-326: three `ok`
-        digs with `dug: 0` each handed the tick back to a walk that refused again, every other
-        tick a refusal).
+        so the first one keeps the count and the tunnel keeps the tick (live, run228 it321-326:
+        three `ok` digs with `dug: 0` each handed the tick back to a walk that refused again,
+        every other tick a refusal). But a second no-op in a row proves a second face open: open
+        air is no sealed pocket, and the latch drops for the rest of the ladder (live, run304
+        it149-152: four no-ops from a perch over lava, the next side the bot's own footing).
 
         `gs` is the state *after* the action, and it has to be: the refusal names the cell the
         pathfinder started from, which is where the body ended up, not where the tick began.
@@ -4254,14 +4272,27 @@ class Agent:
             if ok:
                 self._dig_out_tries += 1
                 if _dig_changed_world(res, delta):
+                    self._dig_out_noops = 0
                     self._boxed = (cell, BOXED_REPEATS - 1)
-                elif self._dig_out_tries >= DIG_OUT_MAX_TRIES:
-                    # Every side tried round and none broke anything: the pocket cannot be dug
-                    # out of from here, the same release a refused dig gives.
-                    self._boxed = (None, 0)
-                    self._dig_out_tries = 0
                 else:
-                    self._boxed = (cell, BOXED_REPEATS)
+                    self._dig_out_noops += 1
+                    if self._dig_out_noops >= DIG_OUT_NOOP_RELEASE:
+                        # Two digs in a row came back air: the faces they cleared are open, the
+                        # pocket is no sealed box, and the refusals that raised the latch are no
+                        # seal this step can answer. The latch drops -- the count to zero, the
+                        # cell remembered, the tried-sides count kept -- and the walks get the
+                        # tick; a refusal from the same cell climbs the count back up without
+                        # starting the sides over.
+                        self._boxed = (cell, 0)
+                        self._dig_out_noops = 0
+                    elif self._dig_out_tries >= DIG_OUT_MAX_TRIES:
+                        # Every side tried round and none broke anything: the pocket cannot be dug
+                        # out of from here, the same release a refused dig gives.
+                        self._boxed = (None, 0)
+                        self._dig_out_tries = 0
+                        self._dig_out_noops = 0
+                    else:
+                        self._boxed = (cell, BOXED_REPEATS)
                 return
             # A dig_out that could not even start -- `[BUILD_INCOMPLETE] ... no path found after
             # 0 ms; visited 1 node` -- means the build reach cannot touch *this* side's cells from
@@ -4277,9 +4308,12 @@ class Agent:
                 # whole budget on a tunnel the build reach refuses.
                 self._boxed = (None, 0)
                 self._dig_out_tries = 0
+                self._dig_out_noops = 0
             else:
                 self._boxed = (cell, reps)
             return
+        # Any other tick says nothing about the dig faces: the streak of no-op digs starts over.
+        self._dig_out_noops = 0
         if cell != last:
             reps = 0
             self._boxed = (None, 0)
