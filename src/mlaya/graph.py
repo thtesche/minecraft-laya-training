@@ -2489,6 +2489,10 @@ class Agent:
             # A death in a defer tick (the reflex's fight lost) needs the policy back too.
             await self._rearm_policy(gs)
             self._note_defer(state["before"], gs)
+            # A withheld label's window is paced in ticks, and this is one: no action ran, so the
+            # countdown `_track_stuck` advances on the action path must advance here too, or the
+            # deadlock the withhold paces out never ends (run305: 672 frozen `no valid action`).
+            self._tick_stuck_cooldown()
             gs.defer_quiet = self._defer_quiet
         else:
             # The run is over: the last counters are worth the note even here. A defer tick is
@@ -2958,6 +2962,25 @@ class Agent:
         self._lava_tries = tries
         self._lava_retired = retired
 
+    def _tick_stuck_cooldown(self) -> None:
+        """Advance every withheld label's countdown by one tick.
+
+        The window paces a withholding in ticks, and a tick is a tick whether or not an action
+        ran on it. A defer hands the tick to the survival policy and runs no action, so the
+        countdown that only `_track_stuck` (the action-result path) advanced would freeze on it -
+        live, run305: the last labels went to the withhold list one after another until the offer
+        was empty, and from then on every tick deferred, so the windows never ticked down, the
+        labels never returned and the loop answered 672 consecutive `no valid action` defers from
+        one cell. The very mechanism meant to break that deadlock only ran on the action ticks the
+        deadlock had stopped producing, so deferring has to advance it too.
+        """
+        for held in list(self._stuck_off):
+            self._stuck_off[held] -= 1
+            if self._stuck_off[held] <= 0:
+                del self._stuck_off[held]
+                self.log.append({"stage": "policy", "reason": "stuck_offer_restored",
+                                 "label": held})
+
     def _track_stuck(self, label: str, ok: bool, text: str | None,
                      progressed: bool, delta: dict | None = None) -> None:
         """Withhold a label that keeps answering the identical refusal without progress.
@@ -2980,12 +3003,7 @@ class Agent:
         tick where eating resolved went to System 2 or the ledger instead of to the meal - ten
         escalations while stew sat in the pack and hunger fell to 5.
         """
-        for held in list(self._stuck_off):
-            self._stuck_off[held] -= 1
-            if self._stuck_off[held] <= 0:
-                del self._stuck_off[held]
-                self.log.append({"stage": "policy", "reason": "stuck_offer_restored",
-                                 "label": held})
+        self._tick_stuck_cooldown()
         if ok or progressed:
             self._stuck_reps.pop(label, None)
             self._stuck_code.pop(label, None)

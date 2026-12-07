@@ -1808,6 +1808,91 @@ class StuckOfferTest(unittest.TestCase):
         self.assertEqual(candidates(g), ["explore"])
 
 
+class DeferCooldownTest(unittest.IsolatedAsyncioTestCase):
+    """A defer tick is a tick: the withhold window has to advance on it too.
+
+    Live, run305: `explore`, `wait`, `go_home` and the rest of the ladder were withheld one after
+    another on repeated refusals until `candidates()` was empty, and every tick after that
+    deferred. The countdown that releases a withheld label ran only on the action-result path
+    (`_track_stuck`), and a defer runs no action, so it never ticked down - the window froze, the
+    labels never returned, and the loop answered 672 consecutive `no valid action` defers from one
+    cell until the iteration limit. `_defer` now advances the window itself.
+    """
+
+    class _Log:
+        def __init__(self) -> None:
+            self.records: list = []
+
+        def append(self, rec) -> None:
+            self.records.append(rec)
+
+    def _agent(self) -> Agent:
+        agent = Agent.__new__(Agent)  # bypass __init__: no Laya, no MCP session
+        agent.log = self._Log()
+        agent.history = []
+        agent.settings = Settings()
+        # The default 10-iteration limit would end the run mid-window; this test is about the
+        # withhold countdown, not the limit, so the run has to stay live across all the defers.
+        agent.settings.loop.max_iterations = 10_000
+        agent._stuck_off = {}
+        agent._stuck_reps = {}
+        agent._stuck_code = {}
+        agent._defer_quiet = 0
+        agent._held_ticks = 0
+        agent._held_live = 0
+        agent._body_busy = 0
+        agent._still_ticks = 0
+        agent._still_refusals = 0
+        # The run keeps going, so the defer branch - the one that ticks the window - is the one
+        # taken. The async collaborators are stubbed: none is what this test is about.
+        agent._goal_reached = lambda g: False
+
+        async def _noop(*args, **kwargs):
+            return None
+
+        async def _observe():
+            return gs()
+
+        agent._run_observer = _noop
+        agent._rearm_policy = _noop
+        agent._write_checkpoint = _noop
+        agent._observe = _observe
+        return agent
+
+    def _defer_state(self, iteration: int) -> dict:
+        return {
+            "before": gs(),
+            "iteration": iteration,
+            "decision": Decision(None, deferred=True, candidates=[], note="no valid action"),
+        }
+
+    async def _defer_once(self, agent: Agent, iteration: int) -> None:
+        with mock.patch("asyncio.sleep", new=mock.AsyncMock()):
+            await agent._defer(self._defer_state(iteration))
+
+    async def test_a_defer_tick_advances_the_withhold_window(self) -> None:
+        # Before the fix `_defer` never touched `_stuck_off`, so this countdown would have sat at
+        # 3 forever - the freeze that is the run305 deadlock.
+        agent = self._agent()
+        agent._stuck_off = {"mine_obsidian": 3}
+        await self._defer_once(agent, 0)
+        self.assertEqual(agent._stuck_off.get("mine_obsidian"), 2)
+
+    async def test_the_window_expires_across_defer_ticks_and_the_label_returns(self) -> None:
+        # The escape hatch the planner's fallback comment leans on: once every label is withheld
+        # and the offer is empty, the window still runs out on the defers themselves and the
+        # label comes back, so the loop can act again instead of deferring to the limit.
+        agent = self._agent()
+        agent._stuck_off = {"mine_obsidian": STUCK_COOLDOWN}
+        for i in range(STUCK_COOLDOWN):
+            await self._defer_once(agent, i)
+        self.assertEqual(agent._stuck_off, {})
+        restored = [r for r in agent.log.records
+                    if r.get("reason") == "stuck_offer_restored"]
+        self.assertEqual(len(restored), 1)
+        self.assertEqual(restored[0]["label"], "mine_obsidian")
+
+
 class RememberedHomeTest(unittest.IsolatedAsyncioTestCase):
     """A run that lost its base walks back to the chest it last kept.
 
