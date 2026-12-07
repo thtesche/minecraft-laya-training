@@ -75,6 +75,14 @@ MUSHROOM_NAMES = ("red_mushroom", "brown_mushroom")
 # cannot tell the pantry whether the ground is worth a walk. The call accepts eight names, and
 # this group has two.
 MUSHROOM_LIMIT = 8
+# The water the rod fishes, read in the Overworld only: a river, a lake or an ocean is the one
+# food source that is everywhere, and a water cell the scan lists is a shore the `fish` action
+# can stand beside (docs/fishing-design.md). Its own `view_blocks find` group because every other
+# group already sits at the eight names one call accepts, and its own pool on the state: water
+# fills every ocean and flooded cave chunk loaded, so counting it in `resources`/`resource_found`
+# would turn every "found" reading into noise, exactly like the Nether floor.
+WATER_NAMES = ("water",)
+WATER_LIMIT = 8
 # The Nether's own scan group, read *only* in the Nether: the bricks a fortress is built from are
 # the one landmark that tells the bot a blaze spawner is plausibly near, and `spawner` names the
 # cage itself. Blazes are hostile, so they only reach the state through `view_status` once one is
@@ -1031,6 +1039,11 @@ class GameState:
     # same scan: what a bot treading water has to aim at is not a nearby resource but dry land.
     # Kept apart so no other consumer starts treating a 100 m block as reach.
     rescue_ground: dict[str, list[BlockHit]] = field(default_factory=dict)
+    # The water cells the rod can fish in, read in the Overworld only (`WATER_NAMES`), nearest
+    # first and already radius-filtered. Its own pool like `rescue_ground`: water fills every
+    # ocean and flooded cave chunk loaded, so it never joins `resources`, and `_water_fishing_hit`
+    # (actions) is its only reader.
+    water: dict[str, list[BlockHit]] = field(default_factory=dict)
     sleeping: bool | None = None
     minutes_to_change: float | None = None
     # (name, kind, count, nearest distance) for every nearby mob species
@@ -2631,6 +2644,7 @@ async def build(executor) -> GameState:
     # just leaves its names out of the state.
     gs.resources = {}
     gs.rescue_ground = {}
+    gs.water = {}
     scan_groups = [(RESOURCE_NAMES, RESOURCE_LIMIT,
                     "scan nearby resources for the next step"),
                    (RESCUE_GROUND_NAMES, RESCUE_GROUND_LIMIT,
@@ -2639,9 +2653,15 @@ async def build(executor) -> GameState:
                     "scan the lava to pour on and a chest at the base"),
                    (MUSHROOM_NAMES, MUSHROOM_LIMIT,
                     "scan the mushrooms that brew into stew when no animal is in reach")]
-    if "nether" in str(gs.dimension or "").lower():
+    dim = str(gs.dimension or "").lower()
+    if "nether" in dim:
         scan_groups.append((NETHER_GROUND_NAMES, NETHER_GROUND_LIMIT,
-                           "scan the Nether's own floor for standable footing"))
+                            "scan the Nether's own floor for standable footing"))
+    # The rod's water is read in the Overworld only: there is no water to fish in the Nether,
+    # and the End has none worth casting into (docs/fishing-design.md).
+    if "nether" not in dim and "end" not in dim:
+        scan_groups.append((WATER_NAMES, WATER_LIMIT,
+                            "scan the water the fishing rod can cast into"))
     for names, limit, why in scan_groups:
         try:
             blocks = await executor.read(
@@ -2657,6 +2677,12 @@ async def build(executor) -> GameState:
                 # turn every "found" reading into noise, and `explore`'s ground view is soil-only
                 # by construction.
                 gs.rescue_ground.update(parse_resources(payload, limit, RESOURCE_RADIUS))
+                continue
+            if names == WATER_NAMES:
+                # The rod's water goes into its own pool and nowhere else: it fills every ocean
+                # and flooded cave chunk loaded, so counting it in `resource_found` would turn
+                # every "found" reading into noise, exactly like the Nether floor above.
+                gs.water.update(parsed)
                 continue
             if names == RESCUE_GROUND_NAMES:
                 # The water rescue is the one read that wants the ground past 64 m (live,

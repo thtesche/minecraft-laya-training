@@ -182,6 +182,16 @@ def progressed(label: str, d: dict, ok: bool = True) -> bool:
     if label == "hunt_food":
         raw = {"beef", "porkchop", "chicken", "mutton", "rabbit", "rotten_flesh"}
         return any(d["inventory_delta"].get(x, 0) > 0 for x in raw)
+    if label == "fish_food":
+        # Progress is the rod (the craft step the label owns when the pack had none) or a fish
+        # in the pack (a catch landed) - never the generic `inv_up`: a junk-only session (bowls,
+        # string, leather) is not food progress, and a bow-only one is equipment, not food, so
+        # neither may teach the head otherwise. Pufferfish and tropical fish count as catches
+        # even though neither sits in `EDIBLE` (pufferfish poisons): the reserve still only ever
+        # reads cod and salmon, but a session that landed them worked.
+        catch = {"cod", "salmon", "pufferfish", "tropical_fish"}
+        return (d["inventory_delta"].get("fishing_rod", 0) > 0
+                or any(d["inventory_delta"].get(x, 0) > 0 for x in catch))
     if label == "cook_food":
         cooked = {"cooked_beef", "cooked_porkchop", "cooked_chicken", "cooked_mutton",
                   "cooked_rabbit", "cooked_cod", "cooked_salmon"}

@@ -263,6 +263,45 @@ class WaterRescueProgressTest(unittest.TestCase):
         self.assertTrue(progressed("escape_water", d))
 
 
+class FishFoodProgressTest(unittest.TestCase):
+    """A fishing session is proved by the rod or a fish, never by the generic inventory gain.
+
+    docs/fishing-design.md item 5: `fish_food` is not in `INVENTORY_LABELS`, because a junk-only
+    session (a bowl, a bone) is not food progress and a bow-only one is equipment, not food -
+    counting either would teach the head the rod worked when the reserve never grew. Pufferfish
+    and tropical fish count as catches even though neither sits in `EDIBLE` (pufferfish poisons):
+    a session that landed them worked.
+    """
+
+    def test_a_fish_landing_is_progress(self) -> None:
+        for fish in ("cod", "salmon", "pufferfish", "tropical_fish"):
+            d = diff(gs(inventory={}), gs(inventory={fish: 1}))
+            self.assertTrue(progressed("fish_food", d), fish)
+
+    def test_the_crafted_rod_is_progress(self) -> None:
+        # The craft step the label owns when the pack had no rod: the tree is spent, the rod
+        # lands. Sticks and string leaving with the rod landing is the whole proof.
+        d = diff(gs(inventory={"stick": 4, "string": 2}),
+                 gs(inventory={"stick": 1, "string": 0, "fishing_rod": 1}))
+        self.assertTrue(progressed("fish_food", d))
+
+    def test_a_junk_only_session_is_not_progress(self) -> None:
+        d = diff(gs(), gs(inventory={"bowl": 1, "leather": 2}))
+        self.assertFalse(progressed("fish_food", d))
+
+    def test_a_bow_only_session_is_not_food_progress(self) -> None:
+        # The treasure bow is equipment for the End reserve, not a meal: the rule must not read
+        # the gain as food progress.
+        d = diff(gs(), gs(inventory={"bow": 1}))
+        self.assertFalse(progressed("fish_food", d))
+
+    def test_a_spent_rod_with_no_catch_is_not_progress(self) -> None:
+        # A session that lost the bobber and landed nothing proves nothing.
+        d = diff(gs(inventory={"fishing_rod": 1, "cod": 0}),
+                 gs(inventory={"fishing_rod": 0, "cod": 0}))
+        self.assertFalse(progressed("fish_food", d))
+
+
 class GoldAndNetherPrepProgressTest(unittest.TestCase):
     """Gold and the Nether-prep steps each net an item, but they were absent from the
     inventory set, so `progressed` answered False even when they worked. Live, `smelt_gold`

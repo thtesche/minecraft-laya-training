@@ -2208,6 +2208,98 @@ def _mushroom_pantry_wanted(gs: GameState) -> bool:
     return gs.resource_nearest(kind) is not None
 
 
+def _water_fishing_hit(gs: GameState) -> BlockHit | None:
+    """The nearest water cell the bot can stand beside, or None.
+
+    A water cell alone is not a fishing spot: the rod is cast from a dry bank, so the cell must
+    touch standable ground the bot can actually stand on - a footing the ground scans prove
+    (`_known_footings`), laterally adjacent at the water's own level, the cell above it being
+    where the body would stand. Flooded-cave water answers whenever its wall has a dry cell
+    beside it (harmless - the shore target just needs one); open-ocean water with no land near
+    does not, which is the right answer: there is nothing to stand on.
+
+    An empty footing set is no information, not "no footing anywhere" (the `_flat_ground_near`
+    reading): a fixture or a failed ground scan must not hide the water, so the hit is trusted
+    the way every other footing caller trusts it.
+    """
+    footings = _known_footings(gs)
+    best: BlockHit | None = None
+    for hits in (gs.water or {}).values():
+        for hit in hits:
+            if hit.distance > WATER_REACH:
+                continue
+            if (not footings
+                    or any((hit.x + dx, hit.y + 1, hit.z + dz) in footings
+                           for dx, _, dz in _LATERAL)):
+                if best is None or hit.distance < best.distance:
+                    best = hit
+    return best
+
+
+def _water_in_reach(gs: GameState) -> bool:
+    """Whether there is water within reach the bot can stand beside to fish.
+
+    The offer gate's water test, and the same test `_water_fishing_hit` answers for the resolve
+    (which names the cell the cast aims at), so the two can never disagree about whether the
+    rod has water.
+    """
+    return _water_fishing_hit(gs) is not None
+
+
+def _fish_rod_ready(gs: GameState) -> bool:
+    """Whether the rod can be had: carried, or the pack can pay for the craft tree.
+
+    The rod recipe is three sticks and two string (the 2026-12-07 probe: the planner DB resolves
+    it exactly so), and a plank is two sticks, so the tree costs `FISH_ROD_STICKS` stick-
+    equivalents - the carried sticks plus two per plank unit, carried logs counting as four planks
+    (`_plank_units`, the way every other craft counts wood) - plus `FISH_ROD_STRING` string. The
+    rod is a 3x3 recipe, so a table has to be in the pack for the craft to run at all. The resolver
+    crafts the rod first when the pack pays but carries none (the `craft_stew` "two steps in one
+    label" shape).
+    """
+    inv = gs.inventory
+    if _has(inv, FISH_ROD_ITEM):
+        return True
+    sticks = inv.get("stick", 0) + 2 * _plank_units(inv)
+    return (sticks >= FISH_ROD_STICKS
+            and inv.get("string", 0) >= FISH_ROD_STRING
+            and _has(inv, "crafting_table"))
+
+
+def _fish_safe(gs: GameState) -> bool:
+    """Whether standing still for a bite is safe: not a naked night walk.
+
+    Fishing is standing still for ~20 s per fish, and run90's night deaths were exactly naked
+    walks, so `_armed` or daylight opens the offer. The starvation exception mirrors `_hunt_ok`:
+    at `HUNT_STARVE` any food route beats any rule.
+    """
+    return (not _defenceless_at_night(gs)
+            or (gs.food is not None and gs.food <= HUNT_STARVE))
+
+
+def _fish_food_wanted(gs: GameState) -> bool:
+    """Whether the fishing fallback has anything to offer this tick.
+
+    The fourth food route, for the gap the other three leave (docs/fishing-design.md): the hunt
+    keeps its priority - a fish is several times slower per food item than a cow hunt, so the rod
+    only rides the offer when no animal is within the daylight reach - and the reserve gate is
+    `hunt_food`'s. The water must hold a cell the bot can stand beside (`_water_fishing_hit`),
+    the safety rule `_fish_safe` owns the night, and the rod is either carried or craftable from
+    what the pack pays.
+    """
+    if not _overworld(gs):
+        return False
+    if _provisioned(gs) >= _food_goal(gs):
+        return False
+    if _food_source_in_reach(gs):
+        return False
+    if not _fish_safe(gs):
+        return False
+    if not _fish_rod_ready(gs):
+        return False
+    return _water_fishing_hit(gs) is not None
+
+
 def _nether_food_secured(gs: GameState) -> bool:
     """Whether the pack can feed a Nether trip.
 

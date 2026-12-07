@@ -208,6 +208,16 @@ def candidates(gs: GameState) -> list[str]:
             and _mushroom_pantry_wanted(gs)
             and "gather_mushrooms" not in gs.stuck_labels):
         out.append("gather_mushrooms")
+    # No animal to hunt and no mushroom to brew: the water is the fourth route. A rod is the
+    # cheapest food per tick of risk in the game - nothing runs away, nothing fights back, and
+    # the water is everywhere - but it is also the slowest, so it rides the fallback group:
+    # offered only where the hunt has nothing to walk to and the pantry has nothing to stock,
+    # below the reserve, beside the water, and only when standing still for a bite is safe.
+    # Live, run153: 23 edibles in the pack, no animal in reach, and `wait` took the rest of the
+    # run - the gap every fallback before it left open.
+    if (not eating and _fish_food_wanted(gs)
+            and "fish_food" not in gs.stuck_labels):
+        out.append("fish_food")
     if (_pack_food_short(gs) and not _in_nether(gs) and _at_base(gs)
             and _chest_ready(gs)):
         out.append("take_stored_food")
@@ -2071,6 +2081,39 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
                       {"block_name": kind, "count": count},
                       f"pick up to {count} {kind} for the stew pantry; they regrow where they "
                       "stand and every stew returns its bowl")
+    if label == "fish_food":
+        # The offer's own rules, so a forced label cannot fish where the offer refuses: the
+        # Overworld, the reserve short, the night safe (`_fish_safe`), the rod had or craftable,
+        # and the water there with a dry bank beside it. Whether the herd would rather be hunted
+        # is not re-asked here: that is the fallback's preference, and among the fallbacks that
+        # is Laya's call.
+        if not _overworld(gs) or _provisioned(gs) >= _food_goal(gs):
+            return None
+        if not _fish_safe(gs) or not _fish_rod_ready(gs):
+            return None
+        hit = _water_fishing_hit(gs)
+        if hit is None:
+            return None
+        if not _has(inv, FISH_ROD_ITEM):
+            # Two steps in one label, the `craft_stew` shape: the rod is crafted first, at the
+            # carried table (a 3x3 recipe, so the temporary workstation every other 3x3 craft
+            # asks for), and the next tick casts.
+            return Action(label, "craft_item",
+                          {"items": [{"item_name": FISH_ROD_ITEM}],
+                           "temporary_workstation": True},
+                          "craft the fishing rod the water needs before the first cast")
+        # The count is sized to the shortfall the call is here to fill - one catch per four
+        # items short - and clamped both ways, because a bite is a random 5-30 s wait and one
+        # call should not outlive the executor's 300 s wait. The server stops at the count, at
+        # `max_ms` or on interruption, whichever first, and returns what landed: a partial haul
+        # is fine, the next tick re-offers.
+        shortfall = _food_goal(gs) - _provisioned(gs)
+        count = min(FISH_CATCH_MAX, max(FISH_CATCH_MIN, -(-shortfall // 4)))
+        return Action(label, "fish",
+                      {"count": count, "max_ms": FISH_SESSION_MS,
+                       "x": hit.x, "y": hit.y, "z": hit.z},
+                      f"fish up to {count} beside the water at ({hit.x}, {hit.y}, {hit.z}): "
+                      "standing still for a bite is the cheapest food in the game")
     if label == "collect_smelted":
         if not _furnace_needs_draining(gs) or not _at_base(gs) or not _furnace_room(gs):
             return None

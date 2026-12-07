@@ -48,6 +48,7 @@ CRITERIA: dict[str, str] = {
     "craft_bowl": "craft the stew bowl from three planks at the base before crossing: the Nether has no wood, and every mushroom meal needs a bowl that comes back",
     "craft_stew": "no animal is in reach: brew mushroom stew instead - pick the red or brown mushroom still missing, or craft it from the bowl and both mushrooms, each meal returning its bowl",
     "gather_mushrooms": "pick the red and brown mushrooms within reach to stock the stew pantry: both regrow where they stand, one stack of each is two slots, and a bowl plus one of each brews a meal whose bowl comes back",
+    "fish_food": "fish the water within reach: no animal to hunt and no mushroom to brew, so the rod takes the tick - standing still for a bite is combat-free food, cod and salmon for the reserve, bowls and string from the junk, an occasional bow; slower than a herd hunt, so it rides the fallback group",
     "take_stored_food": "take cooked food out of the chest at the base and put it in the pack, so the Nether trip is fed from what is already banked rather than hunted again",
     "cook_food": "cook carried raw meat in the furnace at the base (or the carried furnace, set up just for the batch) so it feeds more hunger; cooked meat lasts far longer than bread, and before the Nether trip any carried fuel will do",
     "collect_smelted": "take what a cook left sitting in the furnace at the base back into the pack, so the next cook can start",
@@ -431,6 +432,27 @@ MUSHROOM_BATCH = 32
 # and the brown that appeared at it282 could not get a slot - the kit stayed incomplete through the
 # death. Seeding one kind first and letting the next tick fetch the other keeps a slot free.
 MUSHROOM_SEED = 2
+# --- The fishing route (`fish_food`; docs/fishing-design.md) ---
+# The fourth Overworld food route, for the gap the other three leave: no animal within the
+# daylight reach and no mushroom in the scan. The rod is craftable - three sticks and two string
+# (the 2026-12-07 recipe probe: the planner DB resolves it exactly so), and a plank is two sticks,
+# so the tree costs `FISH_ROD_STICKS` stick-equivalents - carried sticks plus two per plank unit,
+# logs counting as four planks - plus `FISH_ROD_STRING` string. The rod is a 3x3 recipe, so the
+# pack must also carry the table it is crafted at.
+FISH_ROD_ITEM = "fishing_rod"
+FISH_ROD_STICKS = 3
+FISH_ROD_STRING = 2
+# One `fish` call lands between these many catches, sized to the reserve shortfall (one catch per
+# four items short) and clamped, because a bite is a random 5-30 s wait and one call should not
+# outlive the executor's 300 s wait. The server stops at the count, at `FISH_SESSION_MS` or on
+# interruption, whichever first, and returns what landed - a partial haul is fine.
+FISH_CATCH_MIN = 2
+FISH_CATCH_MAX = 8
+FISH_SESSION_MS = 240_000
+# How far the water may sit and still be a fishing spot. The scan reads `RESOURCE_RADIUS` (64 m)
+# already, so this is the same bound stated where the predicate lives: a water cell past it is
+# not a shore the bot can walk to for a bite.
+WATER_REACH = 64.0
 # Cells `clear_frame` will not dig even when the build refused them: the frame's own block and the
 # fluids and bedrock a `collect_block` cannot safely break. A container the movement policy would
 # not dig unasked (a furnace, a chest) is exactly what the step is for, so it is not listed here.

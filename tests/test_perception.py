@@ -7,7 +7,8 @@ from mlaya import perception
 from mlaya.perception import (EDIBLE_NAMES, FORTRESS_RADIUS, GROUND_LIMIT, GROUND_NAMES,
                               NETHER_GROUND_LIMIT, NETHER_GROUND_NAMES,
                               RESCUE_GROUND_LIMIT, RESCUE_GROUND_NAMES,
-                              RESCUE_RADIUS, RESOURCE_LIMIT, BlockHit,
+                              RESCUE_RADIUS, RESOURCE_LIMIT, WATER_LIMIT, WATER_NAMES,
+                              BlockHit,
                               frame_obsidian_cells, frame_volume, parse_block_above, parse_chest_blocker_name, parse_box,
                               parse_cells, parse_furnace_contents, parse_ground_height,
                               parse_frontier_heading, parse_remembered_gate,
@@ -256,6 +257,65 @@ class NetherFloorScanTest(unittest.IsolatedAsyncioTestCase):
         mcp = self._Mcp("minecraft:overworld")
         await build(mcp)
         self.assertIsNone(mcp.floor_limit)
+
+
+class WaterScanTest(unittest.IsolatedAsyncioTestCase):
+    """The rod's water is scanned in its own group and its own pool, Overworld-only.
+
+    docs/fishing-design.md: `fish_food` needs a water cell the bot can stand beside, and the
+    scan that feeds it is a `view_blocks find` group of its own -- every other group already
+    sits at the eight names one call accepts. Water fills every ocean and flooded cave chunk
+    loaded, so it must not join `resources`/`resource_found`: counting it there would turn
+    every "found" reading into noise, exactly like the Nether floor.
+    """
+
+    class _Mcp:
+        def __init__(self, dimension: str):
+            self.dimension = dimension
+            self.water_limit: int | None = None
+
+        async def read(self, tool, args, why):
+            class _R:
+                def __init__(self, data):
+                    self.data, self.text = data, None
+            if tool == "view_status":
+                return _R(_status({"position": {"x": 0.5, "y": 64.0, "z": 0.5},
+                                   "health": 20, "food": 18, "inventory": [], "mobs": [],
+                                   "dimension": self.dimension}))
+            if tool == "view_blocks":
+                if list(args["find"]["block_names"]) == list(WATER_NAMES):
+                    self.water_limit = args["find"]["limit"]
+                    water = {"name": "water", "found": 4096, "listed": [
+                        {"x": 4, "y": 63, "z": 0, "name": "water", "distance": 3.6,
+                         "above": "air", "below": "gravel"}]}
+                    return _R({"response": {"data": {"result": {"blocks": {"find": [water]}}}}})
+            return _R({})
+
+    async def test_the_water_beside_the_bot_reaches_its_own_pool(self) -> None:
+        mcp = self._Mcp("minecraft:overworld")
+        gs = await build(mcp)
+        self.assertEqual(mcp.water_limit, WATER_LIMIT)
+        self.assertIn((4, 63, 0), [h.pos for h in gs.water["water"]])
+
+    async def test_water_is_never_a_found_resource(self) -> None:
+        # Water fills every loaded ocean and flooded cave: counted as a resource it would make
+        # every "found" reading noise for the steps that read `resources`/`resource_found`.
+        gs = await build(self._Mcp("minecraft:overworld"))
+        self.assertNotIn("water", gs.resources)
+        self.assertNotIn("water", gs.resource_found)
+
+    async def test_the_nether_costs_no_water_read(self) -> None:
+        # There is no water to fish in the Nether; the group stays out of the scan there.
+        mcp = self._Mcp("minecraft:the_nether")
+        gs = await build(mcp)
+        self.assertIsNone(mcp.water_limit)
+        self.assertEqual(gs.water, {})
+
+    async def test_the_end_costs_no_water_read(self) -> None:
+        mcp = self._Mcp("minecraft:the_end")
+        gs = await build(mcp)
+        self.assertIsNone(mcp.water_limit)
+        self.assertEqual(gs.water, {})
 
 
 class LoggedStateRoundTripTest(unittest.TestCase):

@@ -77,7 +77,10 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                             _surplus_besides_keep,
                            tech_tree_complete, portal_lighting_blockers,
                            WATER_RESCUE_AFTER, OBSIDIAN_CAST_BATCH,
-                           _chest_candidates, _chest_site, _plank_units, CHEST_PLANKS)
+                           _chest_candidates, _chest_site, _plank_units, CHEST_PLANKS,
+                           _water_fishing_hit, _water_in_reach, _fish_rod_ready, _fish_safe,
+                           _fish_food_wanted, FISH_ROD_ITEM, FISH_CATCH_MIN, FISH_CATCH_MAX,
+                           FISH_SESSION_MS, HUNT_STARVE, FOOD_RESERVE)
 from mlaya.perception import (BlockHit, GameState, FORTRESS_RADIUS, frame_obsidian_cells,
                               parse_frontier_distance, parse_frontier_heading, parse_resources, parse_warped_forest)
 
@@ -12338,6 +12341,210 @@ class StewPantryTest(unittest.TestCase):
         # Nothing to pick, nothing to brew: the label resolves to None rather than a guess.
         g = self._pantry(bowl=1)
         self.assertIsNone(resolve("craft_stew", g))
+
+
+class FishFoodTest(unittest.TestCase):
+    """The rod as the fourth Overworld food route.
+
+    docs/fishing-design.md. Live, run153: 23 edibles in the pack, no animal inside the daylight
+    reach, and `wait` held the base for the rest of the run - the gap the hunt and the stew pantry
+    leave. The water is the fourth route: standing still for a bite is combat-free food, and the
+    water is everywhere - but a fish is several times slower per item than a cow hunt, so the rod
+    rides the fallback group, offered only where the other routes have nothing.
+    """
+
+    BASE = (-43, 69, 89)
+    OVERWORLD = "minecraft:overworld"
+    # A river cell five metres from the bot, with a dry shore block beside it: the footing the
+    # rod is cast from. The shore's footing cell is (-37, 70, 89), laterally adjacent to the
+    # water at the water's own level.
+    WATER = {"water": [BlockHit("water", "water", -38, 69, 89, 5.0)]}
+    SHORE = {"grass_block": [BlockHit("grass_block", "grass_block", -37, 69, 89, 5.5,
+                                      above="air", below="dirt")]}
+
+    def _fish(self, mobs=(), water=None, shore=True, **inv) -> GameState:
+        stock = dict(cooked_beef=3, crafting_table=1, oak_planks=6, string=2)
+        stock.update(inv)
+        g = at_home(geared(**stock), base=self.BASE)
+        g.dimension = self.OVERWORLD
+        g.resources = {k: list(v) for k, v in self.SHORE.items()} if shore else {}
+        g.water = dict(self.WATER) if water is None else water
+        g.mobs = list(mobs)
+        return g
+
+    # --- the water predicate ---
+
+    def test_the_water_beside_the_bot_reaches_the_predicate(self) -> None:
+        g = self._fish()
+        hit = _water_fishing_hit(g)
+        self.assertIsNotNone(hit)
+        self.assertEqual((hit.x, hit.y, hit.z), (-38, 69, 89))
+        self.assertTrue(_water_in_reach(g))
+
+    def test_the_nearest_fishable_water_wins(self) -> None:
+        # Two fishable cells (each with a dry bank): the predicate answers the nearest, so the
+        # cast aims at the walk it can actually make.
+        g = self._fish()
+        g.resources = {"grass_block": self.SHORE["grass_block"]
+                       + [BlockHit("grass_block", "grass_block", -29, 69, 89, 13.0,
+                                   above="air", below="dirt")]}
+        g.water = {"water": [BlockHit("water", "water", -30, 69, 89, 13.0),
+                             BlockHit("water", "water", -38, 69, 89, 5.0)]}
+        hit = _water_fishing_hit(g)
+        self.assertEqual((hit.x, hit.y, hit.z), (-38, 69, 89))
+
+    def test_water_past_the_reach_is_no_fishing_spot(self) -> None:
+        # The far water carries its own dry bank beside it, so the bank check passes and only
+        # the reach guard can say no - the test pins the reach and nothing else.
+        g = self._fish()
+        g.water = {"water": [BlockHit("water", "water", 100, 69, 89, 120.0)]}
+        g.resources = {"grass_block": [BlockHit("grass_block", "grass_block",
+                                                99, 69, 89, 120.5, above="air",
+                                                below="dirt")]}
+        self.assertIsNone(_water_fishing_hit(g))
+        self.assertFalse(_water_in_reach(g))
+
+    def test_water_without_a_dry_bank_is_no_fishing_spot(self) -> None:
+        # The ground scan read (a footing far away, so the read is information), and water with
+        # no standable neighbour: open-ocean water, nothing to stand on.
+        g = self._fish()
+        g.resources = {"grass_block": [BlockHit("grass_block", "grass_block",
+                                                -20, 69, 89, 22.0, above="air",
+                                                below="dirt")]}
+        self.assertIsNone(_water_fishing_hit(g))
+
+    def test_no_footing_read_trusts_the_water(self) -> None:
+        # The fixture shape: no ground read at all. "No footing information" is not "no footing
+        # anywhere" (the `_flat_ground_near` reading), so the water answers.
+        g = self._fish(shore=False)
+        self.assertIsNotNone(_water_fishing_hit(g))
+        self.assertIn("fish_food", candidates(g))
+
+    # --- the offer gate ---
+
+    def test_the_water_beside_the_bot_offers_the_rod(self) -> None:
+        g = self._fish()
+        self.assertIn("fish_food", candidates(g))
+
+    def test_an_animal_in_reach_keeps_the_hunt(self) -> None:
+        # The priority the fallbacks keep: a herd is food on the hoof, and the rod is only the
+        # route where no animal is in reach.
+        g = self._fish(mobs=[("cow", "animal", 3, 12.0)])
+        self.assertNotIn("fish_food", candidates(g))
+
+    def test_a_full_reserve_withholds_the_rod(self) -> None:
+        # The same reserve gate `hunt_food` uses: at the goal there is nothing to fetch.
+        g = self._fish(cooked_beef=FOOD_RESERVE)
+        self.assertNotIn("fish_food", candidates(g))
+
+    def test_no_water_in_the_scan_offers_nothing(self) -> None:
+        g = self._fish(water={})
+        self.assertNotIn("fish_food", candidates(g))
+
+    def test_the_nether_owes_no_rod(self) -> None:
+        # Overworld-only by request and by nature: no water to fish down there. The predicate
+        # carries the condition, so it is what gets asserted directly - at the candidates level
+        # the Nether's own branch returns before the food ladder's offer is ever read (the
+        # piglin-pass return above), which would hide a missing `_overworld` check here.
+        g = self._fish()
+        g.dimension = "minecraft:the_nether"
+        self.assertFalse(_fish_food_wanted(g))
+        self.assertNotIn("fish_food", candidates(g))
+
+    def test_a_naked_night_walks_not_into_the_water(self) -> None:
+        # run90's night deaths were exactly naked walks, and fishing is standing still for ~20 s
+        # per fish: the offer opens on `_armed` or daylight.
+        g = self._fish()
+        g.tools = {}
+        g.armor = {}
+        g.offhand = None
+        g.phase = "night"
+        g.food = 20.0
+        self.assertFalse(_fish_safe(g))
+        self.assertNotIn("fish_food", candidates(g))
+
+    def test_starving_at_night_still_fishes(self) -> None:
+        # The starvation exception mirroring `_hunt_ok`: at HUNT_STARVE any food route beats any
+        # rule. Nothing edible in the pack, so the eating reflex does not own the tick first.
+        g = self._fish(cooked_beef=0)
+        g.tools = {}
+        g.armor = {}
+        g.offhand = None
+        g.phase = "night"
+        g.food = HUNT_STARVE - 1.0
+        self.assertTrue(_fish_safe(g))
+        self.assertIn("fish_food", candidates(g))
+
+    def test_a_meal_in_hand_owns_the_tick_first(self) -> None:
+        # `not eating`: a wounded body with food in the pack eats before it fishes. Wounded but
+        # above the eat floor (health 16, food 15): `eating` holds, `_must_eat` does not.
+        g = self._fish()
+        g.health = 16.0
+        g.food = 15.0
+        self.assertNotIn("fish_food", candidates(g))
+
+    def test_a_rodless_pack_without_the_materials_offers_nothing(self) -> None:
+        # The craft tree is three sticks and two string (the 2026-12-07 probe), so the pack pays
+        # with sticks - planks count as two apiece - plus two string, and a table. One string
+        # short, or one plank short of three sticks, and the rod cannot be had.
+        self.assertNotIn("fish_food", candidates(self._fish(string=1)))
+        self.assertNotIn("fish_food", candidates(self._fish(oak_planks=1, string=2)))
+        # One plank yields two sticks - short of the three the rod needs.
+        self.assertFalse(_fish_rod_ready(self._fish(oak_planks=1, string=2)))
+        # Two carried sticks plus one plank is four stick-equivalents: the tree is paid.
+        self.assertTrue(_fish_rod_ready(self._fish(oak_planks=1, string=2, stick=2)))
+
+    def test_the_stuck_guard_withholds_the_rod(self) -> None:
+        # The offer exists, and the stuck guard - like `gather_mushrooms`' - takes it back off:
+        # a label the loop has been withholding through a cooling-off window is off the offer.
+        # The positive half is what makes this test fail without the route: the guard alone
+        # (the loop's withhold filter covers stuck labels globally) withholds a label that was
+        # never offered.
+        g = self._fish()
+        self.assertIn("fish_food", candidates(g))
+        g.stuck_labels = ["fish_food"]
+        self.assertNotIn("fish_food", candidates(g))
+
+    # --- the resolve ---
+
+    def test_the_rod_is_crafted_first_when_the_pack_pays_but_carries_none(self) -> None:
+        # Two steps in one label, the `craft_stew` shape: the rod is crafted at the carried
+        # table (a 3x3 recipe, so the temporary workstation every other 3x3 craft asks for),
+        # and the next tick casts.
+        g = self._fish()
+        a = resolve("fish_food", g)
+        self.assertEqual(a.tool, "craft_item")
+        self.assertEqual(a.args["items"][0]["item_name"], FISH_ROD_ITEM)
+        self.assertTrue(a.args["temporary_workstation"])
+
+    def test_the_rod_in_hand_casts_at_the_perceived_water(self) -> None:
+        g = self._fish(fishing_rod=1)
+        a = resolve("fish_food", g)
+        self.assertEqual(a.tool, "fish")
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (-38, 69, 89))
+        # The session budget stays inside the executor's 300 s wait.
+        self.assertLessEqual(a.args["max_ms"], FISH_SESSION_MS)
+
+    def test_the_count_is_sized_to_the_reserve_shortfall(self) -> None:
+        # One catch per four items short: thirteen short of the sixteen reserve asks four.
+        g = self._fish(fishing_rod=1)
+        self.assertEqual(resolve("fish_food", g).args["count"], 4)
+        # Clamped at the floor: four short asks one catch, and the session asks two.
+        g = self._fish(fishing_rod=1, cooked_beef=FOOD_RESERVE - 4)
+        self.assertEqual(resolve("fish_food", g).args["count"], FISH_CATCH_MIN)
+        # And never past the ceiling, however short the reserve reads.
+        self.assertLessEqual(resolve("fish_food", g).args["count"], FISH_CATCH_MAX)
+
+    def test_a_forced_label_outside_the_offers_own_rules_resolves_to_nothing(self) -> None:
+        # The resolve re-asks the offer's rules, so a forced label cannot fish where the offer
+        # refuses: not the Overworld, no water, no rod and no materials.
+        g = self._fish()
+        g.dimension = "minecraft:the_nether"
+        self.assertIsNone(resolve("fish_food", g))
+        g = self._fish(water={})
+        self.assertIsNone(resolve("fish_food", g))
+        g = self._fish(oak_planks=0, string=0, stick=0)
+        self.assertIsNone(resolve("fish_food", g))
 
 
 class MushroomPantryStockTest(unittest.TestCase):
