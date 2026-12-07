@@ -56,8 +56,10 @@ Fishing closes that gap with a fourth route, and a good one:
 - **Rod durability:** 64, one lost per catch (~64 fish per rod, more with Unbreaking).
 - **The rod is craftable through the server's own planner:** `craft_item` plans from
   `bot.recipesAll` (minecraft-data, vanilla 1.21.4 recipe DB); the fishing rod is a
-  vanilla recipe (3 sticks + 2 planks, sticks from planks). Probe before rollout —
-  the DB has known data gaps (stripped-log → planks, `utils/craft-plan.ts`).
+  vanilla recipe (3 sticks + 2 string, sticks from planks). The recipe probe ran
+  2026-12-07: the planner DB resolves it as 3 sticks + 2 string — this doc first
+  planned on 3 sticks + 2 planks. The DB has known data gaps elsewhere (stripped-log →
+  planks, `utils/craft-plan.ts`), which is why the probe ran at all.
 - **The brain's label vocabulary is dynamic.** `intent_question` renders criteria from
   the candidate list at runtime (`brain.py`), shared by inference and the dataset
   builder, so a new label is served zero-shot from day one and collects training rows
@@ -130,9 +132,10 @@ is in the DB the planner reads.
    - `not _food_source_in_reach(gs)` — no animal to walk to, so the herd keeps its
      priority (a fish is ~4× slower per food item than a cow hunt);
    - `_water_in_reach(gs)`;
-   - rod or materials: `fishing_rod` carried, or planks enough for the craft tree
-     (probe the exact count; the resolver crafts first when the rod is missing — the
-     `craft_stew` "two steps in one label" precedent);
+   - rod or materials: `fishing_rod` carried, or enough sticks and string for the
+     craft tree — 3 sticks (planks, one plank → two sticks) and 2 string, the exact
+     count the 2026-12-07 probe confirmed; the resolver crafts first when the rod is
+     missing — the `craft_stew` "two steps in one label" precedent;
    - safety: not `_defenceless_at_night(gs)` — fishing is standing still for ~20 s per
      fish, and run90's night deaths were exactly naked walks; `_armed(gs)` or daylight
      opens the offer. Starvation exception mirroring `_hunt_ok` (`food ≤ HUNT_STARVE`:
@@ -192,9 +195,11 @@ is in the DB the planner reads.
 
 ## Open points
 
-- **Rod recipe in the planner's DB** — probe first; if minecraft-data 1.21.4 lacks it
-  (precedent: stripped logs), the action crafts via an explicit recipe or the brain
-  falls back to the stew route.
+- **Rod recipe in the planner's DB** — resolved by the probe (2026-12-07): the
+  planner DB resolves `fishing_rod` as 3 sticks + 2 string, not the 3 sticks + 2
+  planks this doc first planned on, so the brain's material check pays sticks (from
+  planks) plus two string. No explicit-recipe fallback and no stew-route fallback
+  needed.
 - **`view_blocks find "water"` semantics** — flowing vs source, flooded caves, lily
   pads on top; the hit cap and the standable-neighbour test absorb most of it, but the
   first live scan should be read once to size the cap.
