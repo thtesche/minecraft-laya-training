@@ -208,11 +208,12 @@ def candidates(gs: GameState) -> list[str]:
             and _mushroom_pantry_wanted(gs)
             and "gather_mushrooms" not in gs.stuck_labels):
         out.append("gather_mushrooms")
-    # No animal to hunt and no mushroom to brew: the water is the fourth route. A rod is the
+    # No animal to hunt: the water is the fourth route. A rod is the
     # cheapest food per tick of risk in the game - nothing runs away, nothing fights back, and
     # the water is everywhere - but it is also the slowest, so it rides the fallback group:
-    # offered only where the hunt has nothing to walk to and the pantry has nothing to stock,
-    # below the reserve, beside the water, and only when standing still for a bite is safe.
+    # offered where the hunt has nothing to walk to - the stew and mushroom fallbacks may ride
+    # the same tick, and Laya chooses among them - below the reserve, beside the water, and
+    # only when standing still for a bite is safe.
     # Live, run153: 23 edibles in the pack, no animal in reach, and `wait` took the rest of the
     # run - the gap every fallback before it left open.
     if (not eating and _fish_food_wanted(gs)

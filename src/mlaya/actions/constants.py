@@ -48,7 +48,7 @@ CRITERIA: dict[str, str] = {
     "craft_bowl": "craft the stew bowl from three planks at the base before crossing: the Nether has no wood, and every mushroom meal needs a bowl that comes back",
     "craft_stew": "no animal is in reach: brew mushroom stew instead - pick the red or brown mushroom still missing, or craft it from the bowl and both mushrooms, each meal returning its bowl",
     "gather_mushrooms": "pick the red and brown mushrooms within reach to stock the stew pantry: both regrow where they stand, one stack of each is two slots, and a bowl plus one of each brews a meal whose bowl comes back",
-    "fish_food": "fish the water within reach: no animal to hunt and no mushroom to brew, so the rod takes the tick - standing still for a bite is combat-free food, cod and salmon for the reserve, bowls and string from the junk, an occasional bow; slower than a herd hunt, so it rides the fallback group",
+    "fish_food": "fish the water within reach: no animal within the daylight reach, so the rod is the food source - standing still for a bite is combat-free food, cod and salmon for the reserve, bowls and string from the junk, an occasional bow; slower than a herd hunt, so it rides the fallback group",
     "take_stored_food": "take cooked food out of the chest at the base and put it in the pack, so the Nether trip is fed from what is already banked rather than hunted again",
     "cook_food": "cook carried raw meat in the furnace at the base (or the carried furnace, set up just for the batch) so it feeds more hunger; cooked meat lasts far longer than bread, and before the Nether trip any carried fuel will do",
     "collect_smelted": "take what a cook left sitting in the furnace at the base back into the pack, so the next cook can start",

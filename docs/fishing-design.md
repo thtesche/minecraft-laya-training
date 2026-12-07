@@ -1,9 +1,10 @@
 # Fishing as Overworld food supply — design plan
 
-Status: **plan** — not implemented. Two codebases are touched, in this order: the
-**server** (`/Users/thtesche/VibeCoding/mine-ai-mcp`, branch `bot-run`) gets a `fish`
-action; the **brain** (`src/mlaya`) gets the label, its offer gate, its resolution and its
-verify rule. The food economy downstream of both needs **no change** — `cod`, `salmon`,
+Status: **brain side implemented** — the label, its offer gate, its resolution and its verify
+rule are in `src/mlaya` (commit `4b19e98`, reviewed); the **server** side is in progress:
+the `fish` action is being built in `/Users/thtesche/VibeCoding/mine-ai-mcp` (branch
+`bot-run`), and the live cast validation waits on it. The food economy downstream of both
+needs **no change** — `cod`, `salmon`,
 `cooked_cod` and `cooked_salmon` already sit in `EDIBLE`, `COOKED`, `FOOD_SATURATION` and
 `PROVISIONS` (`actions/constants.py`), so banked fish counts towards the reserve, the
 eating reflex and the Nether food gate exactly like any other meat.
