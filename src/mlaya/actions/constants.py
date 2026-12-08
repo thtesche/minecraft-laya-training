@@ -43,7 +43,7 @@ CRITERIA: dict[str, str] = {
     "sleep": "sleep in a carried bed at night to skip to morning and set the respawn point",
     "craft_bed": "craft a bed from white wool (or string) and planks at a crafting table",
     "hunt_wool": "kill a nearby sheep to collect white wool for a bed",
-    "hunt_string": "kill nearby spiders to collect string, which crafts into wool",
+    "hunt_string": "kill nearby spiders to collect string - the bed's wool, the bow's three, and the fishing rod's two all come from it",
     "hunt_food": "hunt an animal within walking range (far only in daylight), or a lone zombie, to bank food; once the gate frame stands, stock the deeper Nether reserve - the chest at the base counts towards this, so a full chest means no hunt at all",
     "craft_bowl": "craft the stew bowl from three planks at the base before crossing: the Nether has no wood, and every mushroom meal needs a bowl that comes back",
     "craft_stew": "no animal is in reach: brew mushroom stew instead - pick the red or brown mushroom still missing, or craft it from the bowl and both mushrooms, each meal returning its bowl",

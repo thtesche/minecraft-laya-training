@@ -392,6 +392,19 @@ def candidates(gs: GameState) -> list[str]:
                     out.append("hunt_wool")
                 elif _safe_spider_hunt(gs):
                     out.append("hunt_string")
+        # The rod's string: the fishing rod costs three sticks and two string, and in a bed world
+        # neither string hunt above nor the End chain's ever offers it - the bed chain wants the
+        # twelve-string bed price, and the End chain stands down while the eyes are owed and asks
+        # only while bows are owed - so the two string a missing rod needs had no path at all
+        # (run307: the preserved bed world never assembled one, and the string it did pick up was
+        # banked before the rod could spend it). The debt lives in `_string_goal`, which the
+        # resolve sizes to; this is its offer, under the same wide guard the bow chain uses. The
+        # sticks and the table are separate economies - wood is everywhere and the table a
+        # keep-material - so the offer stands on the string debt alone, and closes the moment the
+        # pack holds the two: `fish_food`'s gate takes the tick from there.
+        if (_overworld(gs) and not _has(inv, FISH_ROD_ITEM)
+                and inv.get("string", 0) < FISH_ROD_STRING and _safe_string_hunt(gs)):
+            out.append("hunt_string")
         # Iron is wanted for the pickaxe, again to rebuild one that is nearly worn, and for the
         # shield. A stone pickaxe is already enough to mine it (wood is not - it breaks the ore),
         # so this no longer stops at the iron tier; the upper bound was what left a worn iron

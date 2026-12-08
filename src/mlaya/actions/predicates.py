@@ -2853,10 +2853,22 @@ def _end_regear_steps(gs: GameState) -> list[str]:
 
 
 def _string_goal(gs: GameState) -> int:
-    """String still wanted: twelve for a bed, or three per bow the End reserve still owes."""
+    """String still wanted: twelve for a bed, three per bow the End reserve still owes, or the
+    rod's two while the rod is missing."""
     if not _bed_available(gs):
         return 12
-    return BOW_STRING * _end_bows_wanted(gs)
+    goal = BOW_STRING * _end_bows_wanted(gs)
+    # The rod is the string economy's third sink (docs/fishing-design.md): three sticks and two
+    # string. In a bed world neither string hunt has a path any more - the bed chain wants the
+    # twelve-string bed price, and the End chain stands down while the eyes are owed and asks
+    # only while bows are owed - so the two string a missing rod needs are owed here as a floor:
+    # never above the bed's twelve or the bows' three-per-owed-bow, but never zero either while
+    # the rod is gone (run307: a preserved bed world never assembled a rod). The resolve sizes
+    # the hunt to this, and `_supply_drop`/`_drops_to_collect` follow the same debt, so dropped
+    # and reflex-killed string count towards the rod too.
+    if not _has(gs.inventory, FISH_ROD_ITEM):
+        goal = max(goal, FISH_ROD_STRING)
+    return goal
 
 
 def _arrows_pending(gs: GameState) -> bool:
@@ -3405,6 +3417,11 @@ KEEP_MATERIALS = frozenset({
     "crafting_table", "furnace", "chest", "bucket", "shield", "flint_and_steel", "bow",
     # Bogen und Pfeile.
     "arrow", "string", "feather", "flint", "stick",
+    # The rod: the fourth food route's tool (docs/fishing-design.md), kept the way the bow above
+    # is kept - not craftable again without string, and banked it is gone for good (the chest
+    # read books edibles only). A rod stowed at the chest is a rod the pond never sees, and the
+    # string that made it goes back into the hunt debt.
+    FISH_ROD_ITEM,
     # Verarbeitetes und Erze.
     "iron_ingot", "gold_ingot", "copper_ingot", "diamond", "emerald", "lapis_lazuli",
     "coal", "charcoal", "redstone",
@@ -3451,8 +3468,13 @@ def _arrow_mats_to_bank(gs: GameState) -> frozenset[str]:
     mats = {FEATHER_ITEM}
     # String serves the bed before it serves the bow, and the bed is owed early (`_string_goal`
     # wants twelve until one stands). Banked, a bed's string cannot be got back - the chest read
-    # books edibles only - so string leaves the pack with the bed, never before it.
-    if _bed_available(gs):
+    # books edibles only - so string leaves the pack with the bed, never before it. The rod is
+    # the same keep: while it is missing, its two string are the one open sink this window has
+    # (the End chain stands down while the eyes are owed), and banking them is a one-way loss of
+    # the rod's only reachable material (run307 it76 banked the run's incidental string while
+    # the rod never assembled). String leaves the pack with the bed or with the rod - and only
+    # then.
+    if _bed_available(gs) and _has(gs.inventory, FISH_ROD_ITEM):
         mats.add("string")
     if _has(gs.inventory, FLINT_STEEL_ITEM):
         mats.add(FLINT_ITEM)

@@ -892,6 +892,35 @@ class NetherPrepTest(unittest.TestCase):
         a = resolve("hunt_string", g)
         self.assertEqual(a.args["count"], 6)
 
+    # --- the rod's string: a bed world's third sink (run307) ---
+    def test_the_rod_keeps_the_string_hunt_open_in_a_bed_world(self) -> None:
+        # run307: a preserved bed world never assembled a rod. The bed chain wants the
+        # twelve-string bed price (paid here - the bed is carried), and the End chain stands down
+        # while the eyes are owed and asks only while bows are owed (both carried). So the hunt
+        # had no offer at all - the rod debt in `_string_goal` reopens it, sized to the debt:
+        # two string, one spider in the wide guard's reach.
+        g = self._lull(bow=2)
+        g.mobs = [("spider", "hostile", 1, 8.0)]
+        g.health = 20.0
+        self.assertIn("hunt_string", candidates(g))
+        a = resolve("hunt_string", g)
+        self.assertIsNotNone(a)
+        self.assertEqual(a.args["count"], 2)
+
+    def test_the_rod_string_debt_closes_when_the_pack_pays(self) -> None:
+        # The debt is exactly the rod's two - never above the bows' price, never zero while the
+        # rod is gone - and it closes the moment the pack holds them: the hunt drops off the
+        # offer and the resolve with it, and `fish_food`'s own gate (sticks, string, table) takes
+        # the tick from there, so the two never ping-pong.
+        from mlaya.actions import _string_goal
+        g = self._lull(bow=2, string=2)
+        g.mobs = [("spider", "hostile", 1, 8.0)]
+        g.health = 20.0
+        self.assertEqual(_string_goal(g), 2)
+        self.assertEqual(_string_goal(self._lull(bow=2, string=2, fishing_rod=1)), 0)
+        self.assertNotIn("hunt_string", candidates(g))
+        self.assertIsNone(resolve("hunt_string", g))
+
     # --- arrows: flint, stick and feather ---
     def test_craft_arrows_needs_flint_and_feather(self) -> None:
         a = resolve("craft_arrows", self._lull(bow=1, flint=1, feather=1))
@@ -10925,12 +10954,35 @@ class PackDisciplineTest(unittest.TestCase):
         # Point 1 (2026-11-09): feathers, string and flint have no sink until the eyes are
         # crafted, and carried they only fill slots on the long Nether run. They go to the chest
         # (never `drop_junk` - reversible), while the arrows themselves stay in hand for the End.
+        # The rod is carried: while it is missing, string is not sinkless - it is the rod's two
+        # (the test below), and banking it would lose the rod's material for good.
         g = self._at_chest(feather=12, string=2, flint=1, flint_and_steel=1, arrow=8,
-                           white_bed=1)
+                           white_bed=1, fishing_rod=1)
         self.assertIn("stow_surplus", candidates(g))
         a = resolve("stow_surplus", g)
         self.assertEqual({i["item_name"] for i in a.args["items"]},
                          {"feather", "string", "flint"})
+
+    def test_the_rod_is_never_surplus(self) -> None:
+        # The rod is the fourth food route's tool: the whitelist keeps it the way it keeps the
+        # bow - banked, it cannot be got back (the chest read books edibles only), and a rod
+        # stowed at the chest is a rod the pond never sees. The cobble over its cap still rides.
+        g = self._at_chest(fishing_rod=1, cobblestone=68)
+        a = resolve("stow_surplus", g)
+        self.assertIn({"item_name": "cobblestone", "count": 4}, a.args["items"])
+        self.assertNotIn("fishing_rod", {i["item_name"] for i in a.args["items"]})
+
+    def test_string_stays_until_the_rod_stands(self) -> None:
+        # The rod is the string economy's third sink: while it is missing, the two string it needs
+        # are the one open demand in the eyes-owed window (the End chain stands down), and banked
+        # string cannot be got back (the chest read books edibles only). run307 it76: the
+        # incidental string was banked while the rod never assembled. With the rod in hand the same
+        # string is arrow-stock clutter and rides to the chest (the test above).
+        g = self._at_chest(feather=12, string=2, flint=1, flint_and_steel=1, arrow=8,
+                           white_bed=1)
+        self.assertIn("stow_surplus", candidates(g))
+        a = resolve("stow_surplus", g)
+        self.assertEqual({i["item_name"] for i in a.args["items"]}, {"feather", "flint"})
 
     def test_the_bed_string_stays_until_a_bed_stands(self) -> None:
         # String's twelve-string bed price is owed before its three-per-bow price. Banked string
@@ -12493,6 +12545,27 @@ class FishFoodTest(unittest.TestCase):
         self.assertFalse(_fish_rod_ready(self._fish(oak_planks=1, string=2)))
         # Two carried sticks plus one plank is four stick-equivalents: the tree is paid.
         self.assertTrue(_fish_rod_ready(self._fish(oak_planks=1, string=2, stick=2)))
+
+    def test_the_bed_world_rod_hands_over_from_the_spider_hunt(self) -> None:
+        # run307's whole failure in one hand-off: a bed world, the rod missing, one string short.
+        # The bed chain wants the bed's twelve, the End chain stands down while the eyes are owed
+        # - the rod debt in `_string_goal` is what reopens the hunt, sized to the debt (2 - 1 =
+        # 1). Once the hunt lands and the pack holds the two, the debt closes, the hunt drops
+        # out, and `fish_food`'s gate - sticks, string, table - takes the tick and crafts the rod.
+        # No label outside the rod-material economy is touched.
+        g = self._fish(mobs=[("spider", "hostile", 15.0, 15.0)], string=1, white_bed=1, bow=2)
+        g.health = 20.0
+        self.assertIn("hunt_string", candidates(g))
+        self.assertNotIn("fish_food", candidates(g))
+        self.assertEqual(resolve("hunt_string", g).args["count"], 1)
+        # The hunt lands: the two string are in the pack, beside the sticks and the table.
+        g2 = self._fish(string=2, white_bed=1, bow=2)
+        g2.health = 20.0
+        self.assertNotIn("hunt_string", candidates(g2))
+        self.assertIn("fish_food", candidates(g2))
+        act = resolve("fish_food", g2)
+        self.assertEqual(act.tool, "craft_item")
+        self.assertEqual(act.args["items"], [{"item_name": "fishing_rod"}])
 
     def test_the_stuck_guard_withholds_the_rod(self) -> None:
         # The offer exists, and the stuck guard - like `gather_mushrooms`' - takes it back off:
