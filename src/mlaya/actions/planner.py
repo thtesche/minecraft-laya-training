@@ -1765,8 +1765,10 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
         if inv.get(GOLD_INGOT, 0) >= _gold_ingots_wanted(gs):
             return None
         fuel_name, capacity = fuel
-        # Outside the lull only coal/charcoal may be spent (never wood the chain still wants).
-        if fuel_name not in ("coal", "charcoal") and not _nether_idle(gs):
+        # One rule for offer and binding (`_smelt_fuel_allowed`): outside the lull only
+        # coal/charcoal/lava_bucket may be spent - never wood the chain still wants, and a lava
+        # bucket is the Nether's own fuel that no chain step needs back.
+        if not _smelt_fuel_allowed(gs, fuel_name):
             return None
         count = min(inv.get(RAW_GOLD, 0), SMELT_BATCH, capacity,
                     max(0, _gold_ingots_wanted(gs) - inv.get(GOLD_INGOT, 0)))

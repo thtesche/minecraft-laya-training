@@ -320,6 +320,28 @@ def _furnace_fuel(inv: dict[str, int]) -> tuple[str, int] | None:
     return None
 
 
+def _smelt_fuel_allowed(gs: GameState, fuel_name: str) -> bool:
+    """Whether the `smelt_gold` resolver will accept `fuel_name` right now - one rule for the
+    offer and the binding.
+
+    Outside the lull only coal and charcoal may be spent, never wood: wood is crafting material
+    the chain still wants, and burning it for gold pulls the bot off the very kit that is meant
+    to bank it. A lava bucket joins the allowed set wherever it stands: it is the Nether's own
+    fuel, no chain step needs a bucket, and refusing it down there would leave a wave roasting
+    its reserve on coal it may not carry. Inside the lull (`_nether_idle`) the kit is done and
+    any fuel may be spent.
+
+    The offer side reads the same rule through this function, because the candidate chain stops
+    at the first label it offers and `resolve` runs only for the label the tick picked: an offer
+    the resolver refuses is a dead tick the barter never gets (DeepSeek review of the barter
+    fix, in run310's own pack - 9 ingots, 7 raw, wood alone, gear not ready - offered a smelt
+    that could never resolve while the trade stood one elif behind it).
+    """
+    if fuel_name in ("coal", "charcoal", "lava_bucket"):
+        return True
+    return _nether_idle(gs)
+
+
 def _white_wool(inv: dict[str, int]) -> int:
     """White wool only. A coloured fleece cannot be dyed into white, so it is not a bed leaf."""
     return inv.get("white_wool", 0)
@@ -3107,6 +3129,13 @@ def _nether_barter_smelt_wanted(gs: GameState) -> bool:
     inv = gs.inventory
     if inv.get(RAW_GOLD, 0) < 1 or inv.get(GOLD_INGOT, 0) >= _gold_ingots_wanted(gs):
         return False
+    # The offer reads the resolver's fuel rule (`_smelt_fuel_allowed`): outside the lull only
+    # coal/charcoal/lava_bucket may be spent, and an offer the resolver refuses is a dead tick -
+    # the chain below stops at the first label offered and the barter never gets its turn (the
+    # review's case: run310's pack, 9 ingots + 7 raw with wood alone, gear not ready).
+    fuel = _furnace_fuel(inv)
+    if fuel is None or not _smelt_fuel_allowed(gs, fuel[0]):
+        return False
     return _smelting_reach(gs) and _gold_smelt_room(gs)
 
 
@@ -3161,7 +3190,12 @@ def _nether_helmet_repair_steps(gs: GameState) -> list[str]:
     if inv.get(GOLD_INGOT, 0) >= GOLD_HELMET_INGOTS and _has(inv, "crafting_table") \
             and gs.slots_used < INVENTORY_SLOTS:
         return ["craft_gold_helmet"]
-    if (_has(inv, RAW_GOLD) and _smelting_reach(gs) and _gold_smelt_room(gs)
+    # The resolver's fuel rule (`_smelt_fuel_allowed`): this branch is returned ahead of the
+    # wave's own logic, so an offer the resolver refuses is the dead tick the re-mint cannot
+    # afford - outside the lull wood alone does not buy a smelt, coal and lava do.
+    fuel = _furnace_fuel(inv)
+    if (_has(inv, RAW_GOLD) and fuel is not None and _smelt_fuel_allowed(gs, fuel[0])
+            and _smelting_reach(gs) and _gold_smelt_room(gs)
             and inv.get(GOLD_INGOT, 0) < _gold_ingots_wanted(gs)):
         return ["smelt_gold"]
     return []

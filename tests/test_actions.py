@@ -17,7 +17,7 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                           _bed_cells, _bed_reachable, _bed_reach_stance, _bed_stance,
                           _click_gap, _crowding_hostiles, _diamond_reason, _expedition_prepared,
                           _eyes_owed, _flat_ground_near, _frame_empty, _food_source_in_reach,
-                          _nether_haul_home,
+                          _nether_haul_home, _nether_idle,
                            _nether_topup_wanted, _nether_food_secured,
                           _nether_pearl_wave_wanted, _pearls_owed, _powder_is_eye_fuel, _powder_needs_securing, _powder_target, _rods_target,
                           _frame_needs_obsidian, _furnace_fuel, _furnace_site, _gold_ingots_wanted, _gold_reserve_short, _known_footings,
@@ -7632,11 +7632,19 @@ class PiglinBarterTest(unittest.TestCase):
 
     def test_smelt_gold_stops_once_the_reserve_is_banked(self) -> None:
         # Banked means *ingots*: raw gold is the reserve's input, not its money (run310), so the
-        # stop reads the ingot stack alone.
-        g = self._lull(gold_ingot=GOLD_BARTER_RESERVE, coal=4)
+        # stop reads the ingot stack alone. The pair pins the stop where it lives - with raw gold
+        # standing in the pack the resolver refuses at sixteen ingots and resolves at fifteen.
+        # The old gate counted raw+ingot and refused the fifteen too (run310: 9 + 7 against a
+        # 16-ingot want killed the very smelt the reserve rode down to make).
+        g = self._lull(gold_ingot=GOLD_BARTER_RESERVE, raw_gold=4, coal=4)
         g.powder_stowed = True
         self.assertFalse(_gold_reserve_short(g))
         self.assertIsNone(resolve("smelt_gold", g))
+        short = self._lull(gold_ingot=GOLD_BARTER_RESERVE - 1, raw_gold=4, coal=4)
+        short.powder_stowed = True
+        a = resolve("smelt_gold", short)
+        self.assertIsNotNone(a)
+        self.assertEqual(a.args["count"], 1)   # only the one ingot the want is still short of
 
     def test_the_lull_smelts_the_raw_reserve_it_just_dug(self) -> None:
         # run310: the lull dug the full 16-ore reserve, `_gold_reserve_short` then read the raw
@@ -7694,6 +7702,44 @@ class PiglinBarterTest(unittest.TestCase):
                          ("lava_bucket", 100))
         self.assertEqual(_furnace_fuel({"oak_planks": 2}), ("oak_planks", 1))
         self.assertIsNone(_furnace_fuel({"cobblestone": 4}))
+
+    def test_the_wave_reads_the_fuel_rule_outside_the_lull(self) -> None:
+        # The review's blocking case in run310's own pack: the wave stands in the Nether with the
+        # gear *not* ready (`_nether_idle` false), the reserve half-smelted (9 ingots, 7 raw left)
+        # and wood the only fuel. The resolver refuses wood outside the lull, so an offer would be
+        # a dead tick - the wave's chain stops at the first label it offers and the trade never
+        # gets its turn. The offer reads the same fuel rule (`_smelt_fuel_allowed`): wood alone
+        # falls through to the barter, while a lava bucket - the Nether's own fuel, allowed
+        # wherever it stands - still buys the smelt.
+        g = self._down(gold_ingot=9, raw_gold=7, furnace=1, oak_planks=2)
+        g.powder_stowed = True
+        self.assertFalse(_nether_idle(g))
+        out = candidates(g)
+        self.assertNotIn("smelt_gold", out)       # unresolvable with wood alone
+        self.assertIn("barter_pearls", out)       # 9 ingots and a piglin at 12 m take the tick
+        lava = self._down(gold_ingot=9, raw_gold=7, furnace=1, lava_bucket=1)
+        lava.powder_stowed = True
+        self.assertIn("smelt_gold", candidates(lava))
+        a = resolve("smelt_gold", lava)
+        self.assertIsNotNone(a)
+        self.assertEqual(a.args["fuel_item_name"], "lava_bucket")
+
+    def test_the_helmet_repair_reads_the_fuel_rule_outside_the_lull(self) -> None:
+        # The repair branch is returned ahead of the wave's own logic (planner.py), so it must
+        # not offer what the resolver refuses: outside the lull with wood alone the smelt is a
+        # dead tick the re-mint cannot afford, while coal keeps the offer. The same `_down` state
+        # as the wave test - gear not ready - with the helmet at 5 of 77.
+        def worn(**inv) -> GameState:
+            g = self._down(**inv)
+            g.powder_stowed = True
+            g.armor["helmet"] = {"item": "golden_helmet", "left": 5.0, "max": 77.0}
+            return g
+
+        wood = worn(raw_gold=8, furnace=1, oak_planks=2)
+        self.assertFalse(_nether_idle(wood))
+        self.assertNotIn("smelt_gold", candidates(wood))
+        coal = worn(raw_gold=8, furnace=1, coal=2)
+        self.assertIn("smelt_gold", candidates(coal))
 
     # --- the barter: gold, a piglin in reach, pearls still owed ---
     def test_barter_trades_gold_with_the_nearest_adult_piglin(self) -> None:
