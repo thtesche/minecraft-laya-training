@@ -302,7 +302,9 @@ def _furnace_fuel(inv: dict[str, int]) -> tuple[str, int] | None:
     """The best carried furnace fuel and how many items one unit of it smelts, or None.
 
     Coal and charcoal smelt eight items each and are preferred, so their use for iron smelting
-    is not stolen; a plank or log smelts one and a half, so a single one cooks exactly one item.
+    is not stolen; a lava bucket smelts a hundred and is the Nether's own source - the classic
+    fuel where the trip already is, and the bucket comes back out of the fuel slot when the burn
+    is done; a plank or log smelts one and a half, so a single one cooks exactly one item.
     Requiring coal alone was too strict: a bot carrying a stack of raw meat and plenty of wood
     still could not cook (live, the from-zero run: `coal` was None, so `cook_food` never fired
     and the daytime lull after the gate frame went up fell through to `explore`).
@@ -310,6 +312,8 @@ def _furnace_fuel(inv: dict[str, int]) -> tuple[str, int] | None:
     for name in ("coal", "charcoal"):
         if inv.get(name, 0) > 0:
             return name, 8
+    if inv.get("lava_bucket", 0) > 0:
+        return "lava_bucket", 100
     for name in inv:
         if name == "logs" or name.endswith("_log") or name.endswith("_planks"):
             return name, 1
@@ -3085,21 +3089,54 @@ def _barter_pearls_wanted(gs: GameState) -> bool:
     return near is not None and near[1] <= BARTER_PIGLIN_RANGE
 
 
+def _nether_barter_smelt_wanted(gs: GameState) -> bool:
+    """Whether the pearl wave should smelt the raw gold it carried into barter ingots down here.
+
+    The barter spends ingots, and the Nether branch had no step that could make any: the
+    helmet-repair smelt only fires on a worn-out piece, and the lull's reserve smelt is
+    Overworld-only. Live, run310: the bot crossed with the full 16-ore reserve, a carried furnace
+    and three coal, stood piglin-close for most of the trip, and `barter_pearls` was never once a
+    candidate - the reserve rode the whole trip as ore. Only material already in the pack is
+    offered, the same rule as the helmet-repair smelt: this never digs for gold the trip did not
+    carry.
+    """
+    if not _in_nether(gs) or not _pearl_wave_trip(gs):
+        return False
+    if _pearls_owed(gs) <= 0 or gs.barter_attempts >= BARTER_MAX_ATTEMPTS:
+        return False
+    inv = gs.inventory
+    if inv.get(RAW_GOLD, 0) < 1 or inv.get(GOLD_INGOT, 0) >= _gold_ingots_wanted(gs):
+        return False
+    return _smelting_reach(gs) and _gold_smelt_room(gs)
+
+
 def _gold_reserve_steps(gs: GameState) -> list[str]:
     """The barter reserve dig, in order, or [] - extra ingots to trade with piglins for pearls.
 
     Only once the helmet is in hand: a bot that walks up to a piglin without a worn gold piece gets
     torn apart, and the helmet line already digs the gold it needs. Smelting comes before digging,
     so raw gold already in the pack becomes the ingots the barter needs first.
+
+    The smelt is deliberately *not* behind `_gold_reserve_short`: that gate counts raw gold as
+    banked gold, which is right for the dig - raw ore in the pack is gold already dug, and digging
+    more would waste the trip - but wrong here, because a raw stack cannot be offered to a piglin,
+    only ingots can. Live, run310: the lull dug its full 16-ore reserve, the gate then read "not
+    short", and `smelt_gold` was never once offered, so the reserve rode the crossing as ore and
+    the barter never fired.
     """
-    if not _nether_idle(gs) or not _gold_reserve_short(gs):
+    if not _nether_idle(gs):
         return []
     inv = gs.inventory
     if not (_has(inv, GOLD_HELMET_ITEM) or _worn(gs, GOLD_HELMET_ITEM)):
         return []
-    if (_has(inv, RAW_GOLD) and _gold_smelt_room(gs)
+    if _pearls_owed(gs) <= 0 or gs.barter_attempts >= BARTER_MAX_ATTEMPTS:
+        return []
+    if (_has(inv, RAW_GOLD) and inv.get(GOLD_INGOT, 0) < _gold_ingots_wanted(gs)
+            and _gold_smelt_room(gs)
             and (_smelting_reach(gs) or gs.furnace_pos is not None)):
         return ["smelt_gold"]
+    if not _gold_reserve_short(gs):
+        return []
     if _can_mine(gs, GOLD_ORE) and _gold_ore_available(gs):
         return ["mine_gold_reserve"]
     return []

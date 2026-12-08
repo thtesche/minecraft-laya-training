@@ -789,6 +789,12 @@ def candidates(gs: GameState) -> list[str]:
                     # A pack full of droppable junk reads as "out of room" and would send the bot
                     # home empty; shed it first so the next pearl has somewhere to land.
                     out.append("drop_junk")
+                elif _nether_barter_smelt_wanted(gs):
+                    # The reserve is ore until the furnace has made it ingots, and the barter
+                    # spends only ingots: smelt what the pack carried before the wave roams for
+                    # endermen it cannot pay with (run310: 16 raw gold rode the whole trip and
+                    # `barter_pearls` was never once a candidate).
+                    out.append("smelt_gold")
                 elif _barter_pearls_wanted(gs):
                     out.append("barter_pearls")
                 elif _scaffold_short(gs):
@@ -1751,7 +1757,12 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
         fuel = _furnace_fuel(inv)
         if inv.get(RAW_GOLD, 0) < 1 or fuel is None:
             return None
-        if inv.get(GOLD_INGOT, 0) + inv.get(RAW_GOLD, 0) >= _gold_ingots_wanted(gs):
+        # Banked ingots are the barter's money and the craft's; raw gold is neither until the
+        # furnace has converted it. Counting the raw stack as if it were ingots refused the very
+        # smelt that makes the reserve spendable (live, run310: 0 ingots + 16 raw against a
+        # 16-ingot want read "done", and smelt_gold never resolved on the stack it existed to
+        # convert).
+        if inv.get(GOLD_INGOT, 0) >= _gold_ingots_wanted(gs):
             return None
         fuel_name, capacity = fuel
         # Outside the lull only coal/charcoal may be spent (never wood the chain still wants).

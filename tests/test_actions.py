@@ -20,7 +20,7 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                           _nether_haul_home,
                            _nether_topup_wanted, _nether_food_secured,
                           _nether_pearl_wave_wanted, _pearls_owed, _powder_is_eye_fuel, _powder_needs_securing, _powder_target, _rods_target,
-                          _frame_needs_obsidian, _furnace_site, _gold_ingots_wanted, _gold_reserve_short, _known_footings,
+                          _frame_needs_obsidian, _furnace_fuel, _furnace_site, _gold_ingots_wanted, _gold_reserve_short, _known_footings,
                           _centre,
                           _hoard_surplus, _idle_off_base, _gear_ready, _nether_prep_steps,
                          _pearl_wave_trip, _search_enderman_wanted, _safe_enderman_hunt, _safe_blaze_hunt, _safe_zombie_hunt,
@@ -6594,8 +6594,10 @@ class NetherExpeditionTest(unittest.TestCase):
 
     def test_a_helmet_at_half_durability_is_not_replaced(self) -> None:
         # The floor is the same one the diamond kit uses: a piece with room left is not yet a
-        # reason to spend the trip's gold.
-        g = self._down(raw_gold=16, furnace=1, crafting_table=1, coal=2)
+        # reason to spend the trip's gold. The pearls are covered so the helmet is the only gold
+        # demand left: with the reserve demand live a raw stack is barter input the resolver owes
+        # the wave (run310), and a smelt would then be right for a reason other than the helmet.
+        g = self._down(raw_gold=16, furnace=1, crafting_table=1, coal=2, ender_pearl=16)
         g.armor["helmet"] = {"item": "golden_helmet", "left": 40.0, "max": 77.0}
         self.assertNotIn("smelt_gold", candidates(g))
         self.assertIsNone(resolve("smelt_gold", g))
@@ -7629,10 +7631,69 @@ class PiglinBarterTest(unittest.TestCase):
         self.assertGreater(a.args["count"], 0)
 
     def test_smelt_gold_stops_once_the_reserve_is_banked(self) -> None:
-        g = self._lull(raw_gold=GOLD_BARTER_RESERVE, coal=4)
+        # Banked means *ingots*: raw gold is the reserve's input, not its money (run310), so the
+        # stop reads the ingot stack alone.
+        g = self._lull(gold_ingot=GOLD_BARTER_RESERVE, coal=4)
         g.powder_stowed = True
         self.assertFalse(_gold_reserve_short(g))
         self.assertIsNone(resolve("smelt_gold", g))
+
+    def test_the_lull_smelts_the_raw_reserve_it_just_dug(self) -> None:
+        # run310: the lull dug the full 16-ore reserve, `_gold_reserve_short` then read the raw
+        # stack as banked gold and `smelt_gold` was never once offered - and the resolver refused
+        # it the same way (0 ingots + 16 raw against a 16-ingot want). The reserve is barter money
+        # only as ingots: the lull smelts what it dug, and the resolver converts it.
+        g = self._lull(raw_gold=GOLD_BARTER_RESERVE, coal=4)
+        g.powder_stowed = True
+        self.assertIn("smelt_gold", candidates(g))
+        a = resolve("smelt_gold", g)
+        self.assertIsNotNone(a)
+        self.assertEqual(a.tool, "smelt_item")
+        self.assertEqual(a.args["item_name"], "raw_gold")
+
+    def test_the_pearl_wave_smelts_the_reserve_it_carried_down(self) -> None:
+        # run310: the bot crossed with the 16-ore reserve, a carried furnace and three coal, and
+        # stood piglin-close for most of the trip - but the Nether branch had no smelt step for
+        # the barter reserve, so the ore rode the whole trip and `barter_pearls` was never once a
+        # candidate. The wave smelts what it carried into barter money first.
+        g = self._down(raw_gold=GOLD_BARTER_RESERVE, furnace=1, coal=3)
+        g.powder_stowed = True
+        out = candidates(g)
+        self.assertIn("smelt_gold", out)
+        self.assertNotIn("barter_pearls", out)   # no ingots to trade yet
+        a = resolve("smelt_gold", g)
+        self.assertEqual(a.tool, "smelt_item")
+        self.assertEqual(a.args["item_name"], "raw_gold")
+        # Away from base the carried furnace is the station: placed and recovered per call.
+        self.assertTrue(a.args["temporary_workstation"])
+
+    def test_the_wave_stops_smelting_once_the_reserve_is_ingots(self) -> None:
+        # The want is banked: no reason to smelt the leftover raw, and the trade takes the tick.
+        g = self._down(gold_ingot=GOLD_BARTER_RESERVE, raw_gold=4, furnace=1, coal=3)
+        g.powder_stowed = True
+        out = candidates(g)
+        self.assertNotIn("smelt_gold", out)
+        self.assertIn("barter_pearls", out)
+
+    def test_a_carried_lava_bucket_fuels_the_gold_smelt(self) -> None:
+        # The classic Nether source rides with the trip: a lava bucket smelts a hundred, the
+        # bucket comes back out of the fuel slot, and the host accepts it (smelt-item's
+        # fuelCapacity). Coal stays preferred when both are carried; the bucket is what keeps
+        # the smelt alive when the coal is gone.
+        g = self._lull(raw_gold=3, coal=0, lava_bucket=1)
+        g.powder_stowed = True
+        self.assertIn("smelt_gold", candidates(g))
+        a = resolve("smelt_gold", g)
+        self.assertIsNotNone(a)
+        self.assertEqual(a.args["fuel_item_name"], "lava_bucket")
+
+    def test_the_fuel_order_keeps_coal_first_and_the_bucket_over_wood(self) -> None:
+        self.assertEqual(_furnace_fuel({"coal": 1, "lava_bucket": 1, "oak_planks": 2}),
+                         ("coal", 8))
+        self.assertEqual(_furnace_fuel({"lava_bucket": 1, "oak_planks": 2}),
+                         ("lava_bucket", 100))
+        self.assertEqual(_furnace_fuel({"oak_planks": 2}), ("oak_planks", 1))
+        self.assertIsNone(_furnace_fuel({"cobblestone": 4}))
 
     # --- the barter: gold, a piglin in reach, pearls still owed ---
     def test_barter_trades_gold_with_the_nearest_adult_piglin(self) -> None:
