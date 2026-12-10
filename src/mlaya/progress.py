@@ -29,10 +29,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import perception
-from .actions import (BLAZE_POWDER_ITEM, END_PORTAL_SOCKETS, ENDER_EYE_ITEM, EYE_THROW_BUFFER,
+from .actions import (END_PORTAL_SOCKETS, ENDER_EYE_ITEM, EYE_THROW_BUFFER,
                       _all_nether_prep_steps, _bed_at_base, _frame_complete_at_base,
                       _frame_short_at_base, _food_reserve_met, _gear_ready,
-                      _nether_bank_carried, _nether_idle, _overworld, _portal_lit_scan)
+                      _nether_bank_carried, _nether_idle, _portal_lit_scan)
 
 # How close to the gate a chest has to stand to count as *the base's* chest when the run has not
 # adopted a base yet. The loop's own network radius is 4; a gate chest sits at base+(0,1,1), so
@@ -252,12 +252,14 @@ def progress_of(gs, durable: DurableFacts | None = None) -> Progress:
     mark("prep_done", _nether_idle(gs) and not _all_nether_prep_steps(gs)
                      and _nether_bank_carried(gs) and _food_reserve_met(gs), "scan")
 
-    # --- The powder bank. The durable read of it is the container ledger `_note_stocked_chest`
-    #     runs, which lands in the latch; a pack of powder in the Overworld is the live read. ---
+    # --- The powder bank. "Banked" means deposited, and only the deposit answers it: the latch
+    #     `_note_stow` sets when the lid takes the powder (and the ledger read that re-arms it on
+    #     a cold start). A pack of powder is not a bank - the run253 narrative called sixteen
+    #     powder in the pack banked while the chest stood empty (cause 3, left open by 283dd9b),
+    #     and the milestone has to say what the run can act on: the haul is safe at home only
+    #     once it has left the pack. ---
     if gs.powder_stowed:
         mark("powder_banked", True, "latch")
-    elif _overworld(gs) and int(gs.inventory.get(BLAZE_POWDER_ITEM, 0)) > 0:
-        mark("powder_banked", True, "scan")
     else:
         mark("powder_banked", False, "default")
 

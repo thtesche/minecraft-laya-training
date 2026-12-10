@@ -199,10 +199,17 @@ class PrecedenceTest(unittest.TestCase):
         self.assertTrue(p.prep_done)
         self.assertEqual(p.source["prep_done"], "scan")
 
-    def test_powder_in_the_pack_is_a_scan_and_a_latch_is_a_latch(self) -> None:
+    def test_powder_in_the_pack_is_not_banked_and_the_latch_is_the_latch(self) -> None:
+        # "Banked" means deposited, and only the deposit answers it. The pack-read said otherwise
+        # (run253 cause 3, left open by 283dd9b): sixteen powder in the pack read banked while
+        # the chest stood empty, and run313's narrative called a haul that never left the pack
+        # banked for its whole life. The milestone has to say what the run can act on - the haul
+        # is safe only once it has left the pack - so the scan leg is gone and the latch stands.
         carried = perception.GameState(dimension="minecraft:overworld",
                                        inventory={"blaze_powder": 4})
-        self.assertEqual(progress.progress_of(carried).source["powder_banked"], "scan")
+        p = progress.progress_of(carried)
+        self.assertFalse(p.powder_banked)
+        self.assertEqual(p.source["powder_banked"], "default")
         stowed = perception.GameState(dimension="the_nether", powder_stowed=True)
         self.assertEqual(progress.progress_of(stowed).source["powder_banked"], "latch")
 

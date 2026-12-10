@@ -1959,6 +1959,44 @@ def _nether_haul_leashed(gs: GameState) -> bool:
     return distance is not None and distance > NETHER_GATE_LEASH_M
 
 
+def _rod_wave_search_spent(gs: GameState) -> bool:
+    """Whether the rod wave has spent its search budget with a haul already aboard.
+
+    `nether_travel` is the hunt's progress meter - ground actually covered since the crossing,
+    reset on the way home - and `NETHER_SEARCH_M` is the budget it is allowed to spend (the same
+    read `_nether_hopeless` ends the trip on). The leash bounds distance from the gate; this
+    bounds the wandering itself, for the case the leash cannot see: a haul aboard that keeps
+    spending the budget without the haul growing. Live, run313 it124-184: six rods aboard since
+    it124, the target eight, the search budget crossed at it158 (1208 m) and the bot still on
+    `explore` twenty-six ticks later - shield 336 to 92, pickaxe 1561 to 500, not one more rod.
+    The fortress was found and stood next to the whole drift (bricks at 1 m in the scan, spawner
+    20-160 m off) but never fought: blazes kept loading one to thirty metres away, too crowded
+    to hunt (`_safe_blaze_hunt`), and every other escape read shut - `resource_found` held
+    ~40k loaded bricks against `_nether_hopeless`, the gate stayed inside the 400 m leash - so
+    the wave spent its budget orbiting a fortress it stood beside.
+
+    The haul is what makes the turn honest: with rods in the pack the trip has a yield to
+    protect and a chest to bank it in, so the spent budget ends the search and starts the walk
+    home - the same read the pearl wave makes when its budget runs out ("home with what pearls
+    were got"). The cost of turning late is small: the budget resets on the way home, and the
+    demand-sized target (`_rods_target`) re-runs the chain for whatever is still owed on a fresh
+    one. Without a haul there is nothing to bank and the trip stays on the hunt's own terms
+    (`_nether_hopeless`), so this predicate does not bite: a zero-rod search is not a yield.
+
+    What is *not* part of the read is where the fortress stands. Bricks in the scan's sight do
+    not keep this search open the way they keep `_nether_hopeless` shut: hopeless asks whether
+    the hunt can still happen, while this asks whether the hunt has been paid for - and run313
+    is the answer to that on a tick with bricks one metre away. A trip that stands at the
+    fortress for sixty ticks without a rod gained has spent its budget; the fortress being
+    visible then is not a reason to spend it again.
+    """
+    if not _in_nether(gs):
+        return False
+    if not _blaze_rods(gs.inventory):
+        return False
+    return (gs.nether_travel or 0.0) >= NETHER_SEARCH_M
+
+
 def _nether_hopeless(gs: GameState) -> bool:
     """Whether the hunt is over because no blaze is left to reach.
 

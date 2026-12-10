@@ -45,7 +45,7 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                            nether_expedition_complete, nether_expedition_open, NETHER_SEARCH_M,
                            NETHER_HOPELESS_TICKS, NETHER_GATE_APPROACH, NETHER_EXIT_STAGING_DISTANCE,
                            NETHER_EXIT_HOP_MIN, NETHER_EXIT_HOP_FLOOR, NETHER_GATE_LEASH_M,
-                           _nether_haul_leashed,
+                           _nether_haul_leashed, _rod_wave_search_spent,
                            NETHER_EXIT_CLIMB_REACH, NETHER_EXIT_CLIMB_STEP, NETHER_EXIT_CLIMB_MIN,
                            NETHER_EXIT_CLIMB_SPAN, NETHER_BRIDGE_KEEP, HOARD_CAP,
                            COMBAT_SCAFFOLD_BLOCKS, _scaffold_stack,
@@ -7220,19 +7220,67 @@ class NetherExpeditionTest(unittest.TestCase):
         g.nether_travel = NETHER_SEARCH_M - 1
         self.assertNotIn("leave_nether", candidates(g))
 
-    def test_a_fortress_in_sight_keeps_the_hunt_open(self) -> None:
-        g = self._down(blaze_rod=2)
+    def test_a_fortress_in_sight_keeps_a_haulless_search_open(self) -> None:
+        # A fortress in sight with nothing aboard is still a search worth finishing: there is no
+        # yield to bank, so the trip stays on the hunt's own terms. The haul case is the deadlock
+        # run313 paid for - six rods aboard, the budget spent at 1208 m, the fortress one metre
+        # away the whole drift - and there the spent budget ends the search even with bricks in
+        # sight (`_rod_wave_search_spent`, below).
+        g = self._down()
         g.nether_travel = NETHER_SEARCH_M + 10
         g.resources = {"nether_bricks": [BlockHit("nether_bricks", "nether_bricks",
                                                    40, 66, 10, 30.0)]}
         self.assertNotIn("leave_nether", candidates(g))
 
     def test_a_blaze_seen_but_out_of_reach_keeps_the_hunt_open(self) -> None:
-        # A blaze 90 m off is not a hunt to start, but it is a reason to close in, not to leave.
-        g = self._down(blaze_rod=2)
+        # A blaze 90 m off is not a hunt to start, but it is a reason to close in, not to leave -
+        # for a trip with nothing aboard to lose. With a haul the read changed in run313: six
+        # rods aboard, the budget spent at 1208 m, and blazes loading one to thirty metres away
+        # the whole drift - a loaded blaze kept the trip out for another 470 m and zero rods.
+        # The haul case is `_rod_wave_search_spent`'s; here the pack is empty and the search
+        # stays on the hunt's own terms.
+        g = self._down()
         g.nether_travel = NETHER_SEARCH_M + 10
         g.mobs = [("blaze", "hostile", 1, 90.0)]
         self.assertNotIn("leave_nether", candidates(g))
+
+    def test_the_spent_budget_with_a_haul_ends_the_search(self) -> None:
+        # run313 it124-184, the deadlock this branch exists for: six rods aboard since it124,
+        # the target eight, the search budget crossed at it158 (1208 m) and the wave still on
+        # `explore` twenty-six ticks later - shield 336 to 92, pickaxe 1561 to 500, not one more
+        # rod, every escape the wave had read as "keep searching" a way to spend the budget on
+        # nothing. The rods are the trip's yield: the spent budget banks them and the
+        # demand-sized target (`_rods_target`) re-runs the chain for whatever is still owed.
+        g = self._down(blaze_rod=6)
+        g.pos = (212.5, 65.0, -3.5)                # two hundred metres in, not on the doorstep
+        # The fortress loaded in the world the whole drift - the `resource_found` read that kept
+        # `_nether_hopeless` shut for all of run313's wandering, with the bricks themselves one
+        # metre off in the scan the whole time. The turn has to fire against exactly that state.
+        g.resource_found = {"nether_bricks": 21000}
+        g.nether_travel = NETHER_SEARCH_M - 1
+        self.assertNotIn("leave_nether", candidates(g))
+        g.nether_travel = NETHER_SEARCH_M
+        out = candidates(g)
+        self.assertIn("leave_nether", out)
+        a = resolve("leave_nether", g)
+        self.assertEqual(a.tool, "navigate")
+
+    def test_the_predicate_is_the_hauls_and_the_budget(self) -> None:
+        # The facts the turn rests on: a Nether trip with rods aboard and the ground budget
+        # spent. Where the fortress stands is not one of them - run313 stood one metre from the
+        # bricks for the whole drift and the search still had to end (see
+        # `test_the_spent_budget_with_a_haul_ends_the_search`).
+        g = self._down(blaze_rod=6)
+        g.nether_travel = NETHER_SEARCH_M
+        self.assertTrue(_rod_wave_search_spent(g))
+        empty = self._down()
+        empty.nether_travel = NETHER_SEARCH_M + 100
+        self.assertFalse(_rod_wave_search_spent(empty))      # zero rods: nothing to bank
+        early = self._down(blaze_rod=6)
+        early.nether_travel = NETHER_SEARCH_M - 1
+        self.assertFalse(_rod_wave_search_spent(early))      # budget still has ground to cover
+        g.dimension = "minecraft:overworld"
+        self.assertFalse(_rod_wave_search_spent(g))          # and none of it is a Nether rule
 
     # --- the fortress search is a first-class step down there ---
     def test_the_fortress_search_is_offered_first_class(self) -> None:

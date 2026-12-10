@@ -271,7 +271,9 @@ def progressed(label: str, d: dict, ok: bool = True) -> bool:
     # threw every one of these ticks away as unverified, handing the whole pearl hunt to the offline
     # teacher's opinion (run111: all eleven teacher fills were `search_enderman` no-progress ticks).
     # `hunt_enderman` proves itself by the pearl the kill drops; `search_enderman` by the ground it
-    # roams to find one, since nothing lands until a hunt (the same movement rule `explore` uses).
+    # roams to find one, since nothing lands until a hunt - the movement rule `explore` gave up
+    # (run313: walking counted as the march's progress for sixty ticks), but a pearl hunt's roam is
+    # the hunt: it pays in endermen found, and the ground is the only evidence of the search.
     if label == "hunt_enderman":
         return d["inventory_delta"].get("ender_pearl", 0) > 0
     if label == "search_enderman":
@@ -348,5 +350,14 @@ def progressed(label: str, d: dict, ok: bool = True) -> bool:
         return (any(v > 0 for v in d["inventory_delta"].values())
                 or (ok and not d["inventory_delta"]))
     if label == "explore":
-        return _march_progress(d)
+        # The march's own progress is the server's answer, not the body's: `explore_reached`
+        # says the frontier walk opened ground, and without it a tick only moved. Counting the
+        # move made every walk a progress tick - live, run313 it124-184, forty-five ticks of
+        # `explore` that covered 1400 m around a fortress it never fought and banked nothing,
+        # `progressed` true on thirty-seven of them, so the stuck guard reset on `ok`, the wander
+        # guard saw net growth, and the observer was told by its own prompt that a tick reporting
+        # `progressed=true` "advanced the world - never a loop". The junk the march vacuumed up
+        # on the way (38 of those ticks carried something into the pack) is pack loot, not the
+        # label's job either.
+        return bool(d.get("explore_reached"))
     return False

@@ -510,6 +510,9 @@ class MovementReadTest(unittest.TestCase):
     The `escape_water` rule already knew this; every other movement rule read `pos_delta`, which
     carries the up-and-down of a body in a flooded pocket (run115: 3.5 blocks a tick, 281 ticks).
     A scaffold climb is vertical only and still travel, so it stays counted.
+
+    `explore` left this class behind in run313: the march's progress is the server's answer
+    (`explore_reached`), not the body's - see `MarchProgressTest`.
     """
 
     def test_bobbing_in_a_flooded_pocket_is_not_an_explore(self) -> None:
@@ -519,10 +522,15 @@ class MovementReadTest(unittest.TestCase):
         self.assertEqual(d["swim_delta"], 0.0)
         self.assertFalse(progressed("explore", d))
 
-    def test_a_scaffold_climb_is_travel(self) -> None:
+    def test_a_scaffold_climb_under_explore_is_only_walk(self) -> None:
+        # run313 it124-184: forty-five `explore` ticks covered 1400 m of ground around a fortress
+        # the bot never fought, and every one read `progressed` because the body moved. A climb or
+        # a march under `explore` is the body's displacement, which is not the label's progress -
+        # the labels that own the walk (`approach_lava`, `take_stored_food`) still read it.
         d = diff(gs(pos=(0.5, 62.0, 0.5), in_water=False, on_ground=False),
                  gs(pos=(0.5, 65.0, 0.5), in_water=False, on_ground=False))
-        self.assertTrue(progressed("explore", d))
+        self.assertGreater(d["pos_delta"], 2)
+        self.assertFalse(progressed("explore", d))
 
 
 class MarchProgressTest(unittest.TestCase):
@@ -551,9 +559,13 @@ class MarchProgressTest(unittest.TestCase):
         self.assertTrue(progressed("explore", d))
         self.assertTrue(progressed("search_enderman", d))
 
-    def test_older_records_without_the_flag_still_read_by_movement(self) -> None:
-        # `navigate`-resolved marches and archived ticks have no server exploration report.
-        self.assertTrue(progressed("explore", self._bounce()))
+    def test_older_records_without_the_flag_read_the_march_or_not_at_all(self) -> None:
+        # `explore` without the server's report is the walk it used to count as progress: run313
+        # spent sixty of those ticks circling a fortress it never fought, `progressed` true on
+        # every one, and the observer's own prompt forbade it to call that a loop. A record with
+        # no exploration report now reads as no progress for `explore`; the pearl hunt keeps the
+        # movement read, because its roam is the hunt and the ground is its only evidence.
+        self.assertFalse(progressed("explore", self._bounce()))
         self.assertTrue(progressed("search_enderman", self._bounce()))
 
     def test_a_pearl_still_counts_when_the_march_reached_nothing(self) -> None:

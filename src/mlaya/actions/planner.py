@@ -850,6 +850,16 @@ def candidates(gs: GameState) -> list[str]:
                     # "Out of room" is suppressed while the room is full of droppable junk: that is
                     # `drop_junk`'s job, not a reason to abandon the trip. No known exit: march.
                     out.append("leave_nether" if _way_home_known(gs) else "explore")
+                elif _rod_wave_search_spent(gs):
+                    # The search budget is spent and a haul is aboard: the rods are this trip's
+                    # yield, and spending more of the budget without the haul growing is not a
+                    # plan - bank what was got and let the demand-sized target (`_rods_target`)
+                    # re-run the chain for whatever is still owed on a fresh budget. run313
+                    # it124-184: six rods aboard since it124, the budget crossed at 1208 m at
+                    # it158, and the wave kept exploring - standing one metre from the fortress
+                    # the whole drift, orbiting it - for twenty-six more ticks and no rod.
+                    # No known exit: march.
+                    out.append("leave_nether" if _way_home_known(gs) else "explore")
                 elif _nether_haul_leashed(gs) and _way_home_known(gs):
                     # Rods in the pack and the gate further than the leash: the fortress march
                     # stops where the haul still has a way back to it (see `_nether_haul_leashed`).
