@@ -4445,14 +4445,23 @@ class HomeBaseTest(unittest.TestCase):
         g.drop_hole_blocked = True
         self.assertFalse(resolve("drop_junk", g).args["in_a_hole"])
 
-    def test_dropping_junk_in_the_nether_never_digs_the_hole(self) -> None:
-        # run168 it90-117: the disposal pit is excavated out of netherrack - the very block the
-        # hoard surplus sheds - so every drop handed the pack back ~31 netherrack and `drop_junk`
-        # fired again on the next tick, eight times, with the slots pinned at 34/36. In the Nether
-        # the drop goes straight on the ground; the hole costs a dig and cannot undo itself.
+    def test_dropping_junk_in_the_nether_digs_the_hole_too(self) -> None:
+        # a1: the disposal pit is preferred in every dimension, the Nether included - it encloses
+        # the shed so the items stay put and the freed slot is gone for good. The old Nether
+        # carve-out is gone. It was added for run168 it90-117, where the pit is dug out of
+        # netherrack - the very block the hoard surplus sheds - so the dig handed the pack back
+        # ~31 netherrack and `drop_junk` fired again on the next tick, eight times, slots pinned
+        # at 34/36. That re-collect is now handled rather than avoided: the spoil reflow is
+        # slot-dependent (a pack at 36/36 cannot pick it up mid-dig) and there is no server flag
+        # against it, so the pit runs everywhere and the open-throw guard (`step_away_drops` plus
+        # `drop_undone`) catches whatever lands unsealed - see the `_note_drop` tests.
         g = self._home(self._geared(tuff=64))
         g.dimension = "minecraft:the_nether"
         g.slots_used = 34
+        self.assertTrue(resolve("drop_junk", g).args["in_a_hole"])
+        # The one thing that still turns the Nether shed onto open ground is a terrain refusal,
+        # exactly as in the Overworld: once the pit is blocked the drop goes on the ground.
+        g.drop_hole_blocked = True
         self.assertFalse(resolve("drop_junk", g).args["in_a_hole"])
 
     def test_drop_junk_may_toss_the_block_in_hand(self) -> None:
@@ -7390,6 +7399,80 @@ class NetherExpeditionTest(unittest.TestCase):
         agent._drop_pos = (12.5, 65.0, -3.5)
         agent._step_away_fails = 0
         return agent
+
+    def _agent_for_drop_notes(self):
+        # A bare Agent carrying only the drop-latch attributes `_note_drop` / `_note_drop_undone`
+        # touch, so the open-throw guard (a2) is tested without the full observation loop.
+        from mlaya.graph import Agent
+        agent = Agent.__new__(Agent)
+        agent._drop_hole_blocked = False
+        agent._drop_hole_cell = None
+        agent._drop_open_pending = False
+        agent._drop_pos = None
+        agent._drop_heading = None
+        agent._step_away_fails = 0
+        agent._heading = None
+        agent._drop_junk_cell = None
+        agent._drop_junk_items = {}
+        agent._drop_undone = 0
+        agent._stuck_off = {}
+        agent.log = []
+        return agent
+
+    def test_an_unsealed_nether_pit_arms_the_walk_off(self) -> None:
+        # a2: the Nether digs its pit too now (a1), but with no block left to seal it the server
+        # answers `[DROP_HOLE_OPEN]` and the discards lie in an open shaft beside the bot. The toss
+        # still reports "succeeded", so the guard reads the error out of the answer and arms the
+        # walk-off exactly as it does for an open-ground drop after a refusal.
+        agent = self._agent_for_drop_notes()
+        gs = SimpleNamespace(pos=(10.0, 64.0, 20.0))
+        open_pit = ("Dropped at `10.5, 64.0, 20.5`. Free slots 0 -> 6. "
+                    "Disposal hole bottom: `10, 63, 20` (two blocks deep). "
+                    "The hole is still open; the bot stands 3.0 blocks from it. "
+                    "**Hole not fully closed:** [DROP_HOLE_OPEN] No full, dry, non-falling block "
+                    "other than the items discarded is carried to plug the hole at (10, 64, 20).")
+        agent._note_drop(Action("drop_junk", "drop_item", {}, ""), True, open_pit, gs)
+        self.assertTrue(agent._drop_open_pending)
+        self.assertEqual(agent._drop_pos, (10.0, 64.0, 20.0))
+
+    def test_a_plugged_pit_leaves_the_walk_off_alone(self) -> None:
+        # A pit the server sealed is closed behind the bot - it already stepped back
+        # HOLE_CLEARANCE=3 - so nothing is left to gather and the guard arms nothing. The
+        # Overworld's sealed-pit behaviour is unchanged by the Nether pit.
+        agent = self._agent_for_drop_notes()
+        gs = SimpleNamespace(pos=(10.0, 64.0, 20.0))
+        plugged = ("Dropped at `10.5, 64.0, 20.5`. Free slots 0 -> 6. "
+                   "Disposal hole bottom: `10, 63, 20` (two blocks deep). "
+                   "Plugged the hole with 2 cobblestone; now standing 3.0 blocks from it.")
+        agent._note_drop(Action("drop_junk", "drop_item", {}, ""), True, plugged, gs)
+        self.assertFalse(agent._drop_open_pending)
+        self.assertIsNone(agent._drop_pos)
+
+    def test_hoovering_an_unsealed_nether_pit_pauses_the_shed(self) -> None:
+        # a2: the open-pit pile is tracked like an open-ground one. The bot walks back over the
+        # unsealed shaft and carries the netherrack up; shed twice at the same spot and hoovered
+        # both times says the ground cannot be shed at, so `drop_junk` is withheld for
+        # STUCK_COOLDOWN ticks and the tick goes to the base chain instead.
+        from mlaya.graph import STUCK_COOLDOWN
+        agent = self._agent_for_drop_notes()
+        drop = Action("drop_junk", "drop_item", {}, "")
+        nav = Action("navigate", "navigate", {}, "")
+        open_pit = ("Disposal hole bottom: `10, 63, 20`. The hole is still open; the bot stands "
+                    "3.0 blocks from it. **Hole not fully closed:** [DROP_HOLE_OPEN] No full, "
+                    "dry, non-falling block other than the items discarded is carried.")
+        shed = {"inventory_delta": {"netherrack": -385}}
+        hoover = {"inventory_delta": {"netherrack": 385}}
+        at_pit = (10.0, 64.0, 20.0)
+        # Drop 385 into the unsealed pit, then walk back over it and carry the stack up.
+        agent._note_drop_undone(drop, True, shed, at_pit, open_pit)
+        self.assertEqual(agent._drop_junk_cell, at_pit)
+        self.assertEqual(agent._drop_junk_items, {"netherrack": 385})
+        agent._note_drop_undone(nav, True, hoover, (10.5, 64.0, 20.0))
+        self.assertEqual(agent._drop_undone, 1)
+        # Shed again at the same spot and hoover it again: two in a row ends the shed.
+        agent._note_drop_undone(drop, True, shed, at_pit, open_pit)
+        agent._note_drop_undone(nav, True, hoover, (10.5, 64.0, 20.0))
+        self.assertEqual(agent._stuck_off.get("drop_junk"), STUCK_COOLDOWN)
 
     def test_a_step_that_succeeds_closes_the_walk_off(self) -> None:
         # The happy path: the 3-block step goes through and the latch clears, so the offer is

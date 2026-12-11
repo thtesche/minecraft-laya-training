@@ -3813,16 +3813,19 @@ class Agent:
             self._drop_hole_cell = None
 
     def _note_drop(self, action, ok: bool, text: str | None, gs=None) -> None:
-        """Remember where a `drop_junk` left its junk on open ground, so the next tick walks off
-        it.
+        """Remember where a `drop_junk` left its junk where it can be gathered back, so the next
+        tick walks off it.
 
         Two facts are kept apart, because only one of them is about the body. A refused pit
         (`[DROP_HOLE_UNAVAILABLE]`) is the ground's answer at the cell the bot stood on, and it
         holds only while the bot is still there (`_release_hole_memory`) -- the drop then goes onto
-        open ground, where it still frees the slot. But an open drop lands under the bot's own
-        feet, and dropped items are gathered again by walking over them, so that drop is not
-        finished when the tool returns: it is finished three blocks away. `drop_open_pending`
-        carries that unfinished step until `step_away_drops` closes it.
+        open ground, where it still frees the slot. But a drop that lands where the items can be
+        walked back over is not finished when the tool returns: it is finished three blocks away.
+        That is open ground (the toss falls under the bot's own feet) and, now that the Nether
+        digs its pit too, a pit the server could not plug (`[DROP_HOLE_OPEN]` - it dug the cell
+        but had no block left to seal it, so the discards lie in an open shaft). A pit it *did*
+        plug is closed behind the bot and arms nothing. `drop_open_pending` carries the unfinished
+        step until `step_away_drops` closes it.
 
         The position is recorded on the drop itself rather than read later, because by the time
         the walk-back runs the bot has already started moving off it.
@@ -3830,7 +3833,13 @@ class Agent:
         if action.label != "drop_junk":
             return
         if ok:
-            if self._drop_hole_blocked and gs is not None and gs.pos is not None:
+            # The toss landed. It needs the walk-off exactly when the items are NOT sealed in a
+            # plugged pit: on open ground (the terrain refused a pit, `_drop_hole_blocked`) or in
+            # a pit the server dug but could not plug (`[DROP_HOLE_OPEN]` - no block left to seal
+            # it, or the plug failed). A plugged pit is closed behind the bot (the server already
+            # steps back HOLE_CLEARANCE=3), so it arms nothing.
+            open_landing = self._drop_hole_blocked or "DROP_HOLE_OPEN" in (text or "")
+            if open_landing and gs is not None and gs.pos is not None:
                 self._drop_open_pending = True
                 self._drop_pos = (gs.pos[0], gs.pos[1], gs.pos[2])
                 self._drop_heading = self._heading
@@ -3841,12 +3850,15 @@ class Agent:
             self._drop_hole_cell = gs.pos if gs is not None else None
 
     def _note_drop_undone(self, action, ok: bool, delta: dict,
-                         pos: tuple[float, float, float] | None) -> None:
-        """Count an open-ground drop the bot walks back over as a drop that never happened.
+                         pos: tuple[float, float, float] | None,
+                         text: str | None = None) -> None:
+        """Count a drop that landed open as one the bot walks back over and that never happened.
 
-        A pit drop is closed behind the bot, so the surplus stays gone. An open drop lands at the
-        bot's own feet, and the walk off it ends three blocks away - which is exactly the cell the
-        vein it was working is three blocks from. run117 it126 shed 179 cobblestone, 30 tuff and
+        Open means the discards lie where they can be gathered again: on the ground, or in a pit
+        the server could not plug (`[DROP_HOLE_OPEN]`). A pit it *did* plug is closed behind the
+        bot, so the surplus stays gone. An open drop lands at the bot's own feet, and the walk off
+        it ends three blocks away - which is exactly the cell the vein it was working is three
+        blocks from. run117 it126 shed 179 cobblestone, 30 tuff and
         eleven other stacks at (-82.7, -19, -363.6), the step off it went three blocks, and the next
         tick walked back and carried all of it: 115 of the run's 125 open drops came back within
         three ticks, and 257 of its 684 ticks went to dropping and walking off.
@@ -3861,7 +3873,9 @@ class Agent:
         if action.label == "drop_junk":
             if not ok:
                 return
-            if self._drop_hole_blocked:
+            if self._drop_hole_blocked or "DROP_HOLE_OPEN" in (text or ""):
+                # Open ground (the terrain refused a pit) or a pit the server could not plug
+                # (`[DROP_HOLE_OPEN]`): the discards lie where the bot can walk back over them.
                 self._drop_junk_cell = pos
                 self._drop_junk_items = {k: -v for k, v in
                                         (delta.get("inventory_delta") or {}).items() if v < 0}
@@ -4503,7 +4517,7 @@ class Agent:
         if busy_owner is not None:
             await self._hold_body_busy()
         self._note_hurt(before, after)
-        self._note_drop_undone(action, _ok, delta, after.pos)
+        self._note_drop_undone(action, _ok, delta, after.pos, _text)
         self._note_build(action, _ok, delta)
         self._note_gate_lit(action, _ok, delta)
         self._note_stow(action, _ok, delta)

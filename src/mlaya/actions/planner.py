@@ -2536,12 +2536,17 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
         items += _hoard_surplus(gs, inv)
         if not items:
             return None
-        # Drop on open ground in the Nether. `in_a_hole` excavates a cell first, and the Nether's
-        # floor is netherrack - the very block the hoard surplus is about to shed - so the dig
-        # handed the pack back what the drop had just freed. Live, run168 it90-117: eight
-        # `drop_junk` calls, netherrack 54 -> 96 -> 65 -> 99 -> 67, slots pinned at 34/36, until a
-        # real home stop (craft + stow) freed the space. Dropping on the ground costs a
-        # `step_away_drops` at worst; it cannot undo itself.
+        # A disposal pit is preferred in every dimension, the Nether included: it encloses the
+        # shed so the items stay put and the freed slot is gone for good. The old Nether
+        # carve-out is removed. It was added for run168 it90-117, where the pit is dug out of
+        # netherrack - the very block the hoard surplus sheds - so the dig handed the pack back
+        # ~31 netherrack and `drop_junk` fired again on the next tick, eight times, slots pinned
+        # at 34/36. That re-collect is now handled rather than avoided: the spoil reflow is
+        # slot-dependent (a pack at 36/36 cannot pick the spoil up mid-dig - run314's 36/36
+        # sheds saw none of it come back) and there is no server flag against it, so the pit
+        # runs everywhere and the open-throw guard (`step_away_drops` plus `drop_undone`, see
+        # `_note_drop`) catches whatever lands unsealed - a pit the server could not plug
+        # (`[DROP_HOLE_OPEN]`) or open ground after a refusal. The shed frees the slot either way.
         # `allow_equipped` is what makes the list executable. The server refuses to toss the item
         # in hand (`[DROP_HELD]`) unless it is told to, and the Nether's scaffold block is
         # netherrack - so a bot walking with netherrack in hand answered
@@ -2550,7 +2555,7 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
         # tier strictly below the best carried, and the rest are blocks.
         return Action(label, "drop_item",
                       {"items": items[:12],
-                       "in_a_hole": not gs.drop_hole_blocked and not _in_nether(gs),
+                       "in_a_hole": not gs.drop_hole_blocked,
                        "allow_equipped": True},
                       "drop low-value blocks so the full pack has room again")
     if label == "wait":
