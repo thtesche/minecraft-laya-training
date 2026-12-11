@@ -13,6 +13,7 @@
 #   ./scripts/lab.sh status                                    JSON: world, viewer, host, run, observer, last tick
 #   ./scripts/lab.sh analyze [--baseline runs/history/…]       report for the newest log
 #   ./scripts/lab.sh report [run number]                        write the finished run's report
+#   ./scripts/lab.sh archive [run number]                       archive a stopped run's live logs (decisions/system2/observer) without starting a run
 #   ./scripts/lab.sh dataset [flags]                            fine-tuning corpus from every archived run
 #   ./scripts/lab.sh viewer [up|down|status]                   the LayaView spectator client alone
 #   ./scripts/lab.sh console "op LayaView"                      server console command
@@ -389,6 +390,39 @@ report_run() {
       --out "$out_md" > "$out_json" 2>&1
   fi
   log "run $run_no reported: runs/history/report-run$run_no.md"
+}
+
+# `up` archives the live logs right before the next run claims runs/decisions.jsonl, so a
+# stopped run's logs stay in the live path until then - and `mlaya dataset --log …` only reads
+# what is archived. `archive` performs the same mv by hand, for the run in the state (or the
+# number given), without starting anything. It deliberately leaves no empty runs/decisions.jsonl
+# behind: an empty file in the live path would be archived over this run's real archive by the
+# next `up` (mv to run<no-1>). The loop creates the file itself on its first append.
+cmd_archive() {
+  run_no="${1:-$(cat "$STATE/run_number" 2>/dev/null)}"
+  [[ -n "$run_no" ]] || { log "no run number - nothing to archive"; return 1; }
+  if [[ -f "$STATE/run.pid" ]] && kill -0 "$(cat "$STATE/run.pid")" 2>/dev/null; then
+    log "run $run_no is still alive (pid $(cat "$STATE/run.pid")) - stop it first: lab.sh down"
+    return 1
+  fi
+  if [[ -f "$STATE/observe.pid" ]] && kill -0 "$(cat "$STATE/observe.pid")" 2>/dev/null; then
+    log "the observer is still alive (pid $(cat "$STATE/observe.pid")) - stop it first: lab.sh down"
+    return 1
+  fi
+  local side src dst moved=0
+  for side in decisions system2 observer; do
+    src="$REPO/runs/$side.jsonl"
+    dst="$REPO/runs/history/$side-run$run_no.jsonl"
+    [[ -f "$src" ]] || continue
+    if [[ -f "$dst" ]]; then
+      log "refusing to overwrite runs/history/$side-run$run_no.jsonl - already archived"
+      return 1
+    fi
+    mv "$src" "$dst"
+    log "$side.jsonl archived -> runs/history/$side-run$run_no.jsonl"
+    moved=1
+  done
+  [[ $moved -eq 1 ]] || log "nothing to archive - no live logs for run $run_no"
 }
 
 cmd_up() {
@@ -999,11 +1033,12 @@ case "${1:-status}" in
   status) cmd_status ;;
   analyze) shift; cmd_analyze "$@" ;;
   report) shift; cmd_report "$@" ;;
+  archive) shift; cmd_archive "$@" ;;
   dataset) shift; cmd_dataset "$@" ;;
   viewer) shift; cmd_viewer "$@" ;;
   console) shift; cmd_console "$@" ;;
   op) shift; cmd_op "$*" ;;
   host-test) cmd_host_test ;;
   down) shift; cmd_down "$@" ;;
-  *) echo "usage: lab.sh up|save|restore|saves|status|analyze|report|viewer|host-test|down" ; exit 1 ;;
+  *) echo "usage: lab.sh up|save|restore|saves|status|analyze|report|archive|viewer|host-test|down" ; exit 1 ;;
 esac
