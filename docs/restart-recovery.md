@@ -93,7 +93,7 @@ inventory delta, in that order.
 | `stronghold_estimated` | `False` | ledger | **read back** from the durable `stronghold_throws` bearing | none |
 | `end_portal_active` (= `stronghold_complete`) | `False` | ledger | **read back** from `activate_portal`'s `portalAfter`/`activated` | none |
 | `stronghold_frame` (the confirmed cell) | restored | ledger + checkpoint note | read back from the `stronghold_located` row (`perception.STRONGHOLD_FRAME_SQL`) and the loop's own note | none — the trek has an address to walk to |
-| `slept_at_stronghold` | `False` | **run only** | not read back: no ledger row proves a sleep pinned the respawn | the bed phase is re-walked; once the frame bed stands, `sleep_stronghold` closes it in one tick |
+| `slept_at_stronghold` | `False` | **run only** | not read back: no ledger row proves a bed click pinned the respawn | the bed phase is re-walked; once the frame bed stands, `place_bed_stronghold` re-clicks it and closes the pin in one tick |
 | `powder_exhausted` / `powder_cells` | `False` / `[]` | ledger + checkpoint | self-heals; the cells come from the checkpoint note | none |
 | `pearl_wave_trips`, `barter_attempts` | `0` | checkpoint note | **read back** from the loop's own note | none |
 

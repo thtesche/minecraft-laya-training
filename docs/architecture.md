@@ -1523,12 +1523,11 @@ respawn-bed phase at the frame with a full history behind it. It deadlocked ther
   `craft_bed_stronghold` was offered on carried materials but resolves only with a crafting table in
   the pack (the temporary workstation is built from a carried table); its offer now requires the
   table too, so a tableless pack drops the offer and the tech-tree chain (`craft_table`, else
-  `get_wood`) builds one first. `sleep_stronghold` was offered on a bed at the frame but resolves
-  only at night (and refuses with a hostile within `SLEEP_HOSTILE_CLEAR`); its offer now mirrors
-  that, and by day — when the one step left is still that night sleep — it offers `wait`, which the
-  resolver holds on the bed's own cell so the bot does not wander off the frame it must sleep at
-  (`go_home`/`explore` are shut for this phase and would otherwise march it off). Both were latent:
-  `sleep_stronghold` has zero ticks in any run to date.
+  `get_wood`) builds one first. A separate `sleep_stronghold` night sleep once pinned the respawn,
+  and that step is now gone: the host records a daytime bed click's respawn exactly like a night
+  sleep, so `place_bed_stronghold` - which lays the bed and clicks it in one `sleep` call - pins
+  the spawn by day too, and the latch (`Agent._note_sleep_stronghold`) closes on that click's
+  `respawnSet`.
 - **The class guard: every stronghold offer must resolve.** The three bed bugs above are one shape —
   a candidate whose offer gate reads a weaker condition than its resolve gate, so the label sits on
   the list while `resolve` answers None and the tick escalates; fixing them one by one leaves the
@@ -1687,7 +1686,7 @@ which tool the moment allows.
   dragon that flies out of render cannot close the run. Two consequences of the same shape: the
   respawn pin is read from the `_slept_at_stronghold` latch rather than a live bed scan (which is
   False the moment the body is in the End), and `_stronghold_phase` stays open until
-  `dragon_slain`, so the bed-and-sleep machinery cannot re-fire on a death-respawn down there.
+  `dragon_slain`, so the bed machinery cannot re-fire on a death-respawn down there.
 - **Not yet walked live.** No run has entered the End: no decisions log holds a tick with
   `dimension: the_end`. run213 lit the gate (it265) and crossed (it266), but the death at it278
   cost the igniter and the remaining 322 ticks stayed in the Overworld. The earlier endgame runs

@@ -140,8 +140,8 @@ label must search the **raw** stores for powder itself — mirror
   Docker world and the MCP host, and a run only begins on the user's word.
 - The phase is offered **only** once `tech_tree_complete` AND
   `nether_expedition_complete` both hold. It no longer stops at an **activated end portal**: since
-  2026-11-04 it runs on to the bed beside the frame and the sleep that pins the respawn there
-  (`place_bed_stronghold`, `sleep_stronghold`). End entry and the dragon fight are Phase 5 (see
+  2026-11-04 it runs on to the bed beside the frame whose click pins the respawn there
+  (`place_bed_stronghold`). End entry and the dragon fight are Phase 5 (see
   `docs/architecture.md`), implemented and not yet walked live.
 
 ## Key file map

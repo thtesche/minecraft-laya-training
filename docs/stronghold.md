@@ -242,12 +242,15 @@ Offered only once the Overworld goal and the Nether haul stand (`tech_tree_compl
 9. **`craft_bed_stronghold` → `place_bed_stronghold`** — the carried bed, or one from carried wool,
    laid within `STRONGHOLD_BED_NEAR` (8 blocks, `STRONGHOLD_BED_NEAR_Y = 4` vertical) of the frame,
    on a footing the ground scan proved.
-10. **`sleep_stronghold`** — one sleep in that bed pins the respawn. The branch is ordered on
-    "is the bed already down" rather than "is one carried": `place_bed_stronghold` lays the bed
-    *and* clicks it in a single `sleep` call, so a has-bed-first test reads the just-placed bed as
-    gone and crafts a second one. The latch (`Agent._note_sleep_stronghold`) keys on
-    `action.tool == "sleep"` — the walk to the bedside resolves under the same label with
-    `navigate` and sets nothing — and a refused sleep leaves the goal open.
+10. **The respawn pin closes on the bed click** — `place_bed_stronghold` lays the bed *and*
+    clicks it in a single `sleep` call, and the host records that click's respawn exactly like a
+    night sleep, so the pin closes the moment the bed stands: there is no separate night sleep
+    and no `sleep_stronghold` step waiting on night. The latch
+    (`Agent._note_sleep_stronghold`) keys on `action.tool == "sleep"` and the payload's
+    `respawnSet` — the walk to the bedside resolves under the same label with `navigate` and
+    sets nothing — and a refused click leaves the goal open. The branch is ordered on "is the
+    bed already down" rather than "is one carried": a has-bed-first test reads the just-placed
+    bed as gone and crafts a second one.
 
 **Pre-trek End supply.** Once the eyes are crafted and the bed or its materials are carried,
 `stronghold_candidates` appends `_stronghold_supply_steps` before `locate`/`travel`: only
@@ -267,13 +270,15 @@ closes:
 
 ```
 tech_tree_complete ∧ nether_expedition_complete ∧ stronghold_complete
-  ∧ _bed_at_stronghold ∧ _slept_at_stronghold
+  ∧ _slept_at_stronghold ∧ end_complete
 ```
 
-The last two are the bed phase: a lit portal alone is not a finished run while the respawn still
-points at the base. `slept_at_stronghold` is a **per-run latch only** — it is never read back from
-the ledger, so a cold start in a world whose frame is already lit re-walks the bed phase. That is
-deliberate: a run cannot prove it slept there, only that the bed stands.
+The `_slept_at_stronghold` link is the bed phase's respawn pin: a lit portal alone is not a
+finished run while the respawn still points at the base, and `end_complete` is Phase 5's dragon
+death. The latch - which `_note_sleep_stronghold` closes on the bed click's `respawnSet`, day or
+night - is a **per-run latch only**: it is never read back from the ledger, so a cold start in a
+world whose frame is already lit re-walks the bed phase. That is deliberate: a run cannot prove
+the pin from the ledger, only that the bed stands and was clicked.
 
 `_stronghold_phase` is the mirror of that goal. It is true while a frame address is known and
 either the eyes to fill it are in hand or the bed beside it is still owed, and it is exactly the
