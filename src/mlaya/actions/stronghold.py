@@ -52,7 +52,7 @@ STRONGHOLD_LABELS = frozenset({
     "hunt_enderman", "search_enderman", "gather_scaffold", "take_blaze_powder",
     "craft_ender_eye", "locate_stronghold", "travel_to_stronghold", "tunnel_to_frame",
     "activate_end_portal",
-    "craft_bed_stronghold", "place_bed_stronghold", "sleep_stronghold",
+    "craft_bed_stronghold", "place_bed_stronghold",
     "move_bed_clear",
 })
 
@@ -358,9 +358,9 @@ def _stronghold_phase(gs: GameState) -> bool:
 
     Two windows wear the same suppression. Before the fill: eyes in hand, portal not yet active,
     walking the ~1300 blocks out to fill the frame. After it fires: the run still owes a bed beside
-    the frame and the sleep that pins the respawn there, and a death that respawns the bot at base
-    strands it the same ~1300 blocks off (live, run184: two deaths after the 10:40 fill, then it
-    idled at base with no path back), so it must walk back rather than settle at the old base spawn.
+    the frame that pins the respawn there, and a death that respawns the bot at base strands it the
+    same ~1300 blocks off (live, run184: two deaths after the 10:40 fill, then it idled at base with
+    no path back), so it must walk back rather than settle at the old base spawn.
 
     From here to the goal nothing is worth walking home for. The frameless steps that leak onto the
     offer in this window - `go_home` (night plus the bed at base), `mine_stone` for cobblestone,
@@ -372,18 +372,19 @@ def _stronghold_phase(gs: GameState) -> bool:
     if not _overworld(gs) or _frame_distance(gs) is None:
         return False
     if stronghold_complete(gs):
-        # The portal stands; the goal is the bed beside the frame and the sleep that pins the
-        # spawn - both, not the sleep alone. A bed taken up after the sleep leaves the respawn
-        # unpinned (live, run186 it10-13: `take_bed` hauled the frame bed into the pack and
-        # `go_home` followed), so the phase stays open until the bed stands again and is slept in.
+        # The portal stands; the goal is the bed beside the frame that pins the spawn. A bed taken
+        # up after the pin leaves the respawn unpinned (live, run186 it10-13: `take_bed` hauled the
+        # frame bed into the pack and `go_home` followed), so the phase stays open until the bed
+        # stands again and the pin is re-clicked.
         #
-        # Phase 5 extends the suppression past the sleep: once the bed is laid and slept in, the run
-        # no longer ends here but hands off to the End fight, and the only Overworld work left is to
-        # step into the portal beside the frame. `go_home`/`mine_stone`/`stow_surplus` would still
-        # pull the bot ~1300 blocks the wrong way (and a death-respawn lands it right here, where it
-        # must re-enter, not walk home). So the suppression holds through the first crossing and
-        # every re-entry until the dragon is dead; `end_portal_active` already proves the stronghold
-        # side is done, and `dragon_slain` ends the whole run anyway, so nothing is held too long.
+        # Phase 5 extends the suppression past the pin: once the bed is laid and the respawn pinned,
+        # the run no longer ends here but hands off to the End fight, and the only Overworld work
+        # left is to step into the portal beside the frame. `go_home`/`mine_stone`/`stow_surplus`
+        # would still pull the bot ~1300 blocks the wrong way (and a death-respawn lands it right
+        # here, where it must re-enter, not walk home). So the suppression holds through the first
+        # crossing and every re-entry until the dragon is dead; `end_portal_active` already proves
+        # the stronghold side is done, and `dragon_slain` ends the whole run anyway, so nothing is
+        # held too long.
         return not (getattr(gs, "slept_at_stronghold", False) and _bed_at_stronghold(gs)
                     and getattr(gs, "dragon_slain", False))
     return nether_expedition_complete(gs) and _ender_eyes(gs.inventory) >= _eyes_in_hand(gs)
@@ -434,41 +435,43 @@ def stronghold_candidates(gs: GameState) -> list[str]:
     if not _overworld(gs):
         return out
 
-    # After the portal fires: lay a bed beside the stronghold frame and sleep once to pin the
-    # respawn there instead of the old base. That is the new end of the run. On the happy path the
-    # bot still stands at the frame it just lit, but a death respawns it at base ~1300 blocks off
-    # (live, run184: two deaths after the 10:40 fill, then it idled at base with no path back). So
-    # this is a trek like the pre-fill one: secure a bed's wool, walk to the frame, lay it, sleep.
+    # After the portal fires: lay a bed beside the stronghold frame to pin the respawn there
+    # instead of the old base - the host records a daytime bed click exactly like a night sleep, so
+    # laying it is enough and there is no night to wait for. That is the new end of the run. On the
+    # happy path the bot still stands at the frame it just lit, but a death respawns it at base
+    # ~1300 blocks off (live, run184: two deaths after the 10:40 fill, then it idled at base with no
+    # path back). So this is a trek like the pre-fill one: secure a bed's wool, walk to the frame,
+    # lay it.
     if gs.end_portal_active:
-        # The bed already stands beside the frame: one sleep left to pin the respawn (a daytime
-        # place may have pinned it already, hence the `slept_at_stronghold` guard). Checked first,
-        # not "is a bed carried", because `place_bed_stronghold` spends the bed out of the pack as
-        # it lays it, so a has-bed-first test would read the just-placed bed as gone and craft a
-        # second one instead of reaching the sleep.
+        # The bed already stands beside the frame: the one thing left is the respawn pin. The host
+        # records a daytime bed click exactly like a night sleep, so `place_bed_stronghold` - which
+        # lays the bed and clicks it in one `sleep` call - pins the spawn by day too, and the
+        # `slept_at_stronghold` latch closes on that click's `respawnSet`. Checked first, not "is a
+        # bed carried", because `place_bed_stronghold` spends the bed out of the pack as it lays it,
+        # so a has-bed-first test would read the just-placed bed as gone and craft a second one.
         if _bed_at_stronghold(gs):
             if getattr(gs, "slept_at_stronghold", False):
                 return out
-            # The sleep that pins the respawn only runs at night (and refuses with a hostile
-            # close, or mid-sleep), so the offer is gated on exactly what its resolve needs - the
-            # offer-on-the-bed-alone it used to be resolved to nothing every daytime tick and
-            # escalated. By day the one step left is still that sleep, so the bot must not wander
-            # off the frame: `wait` holds it on the bed's own cell until night (the `wait` resolve
-            # carries the stronghold hold). `_sleep_safe` mirrors the resolve; `go_home`/`explore`
-            # are shut for this phase, which is what would otherwise march the body off.
+            # The bed stands inside the spawner's exclusion box, and the box is centred on the bed,
+            # not the body (run280's bed sat 8.0 blocks from the nest). The click would pin the
+            # respawn there all the same - the entry guard reads distance, not monsters - but a
+            # respawn inside the nest is a respawn into it, so the bed is carried out to a pocket
+            # dug clear of the nest first and `place_bed_stronghold` re-lays it there.
             if not _bed_sleep_safe(gs):
-                # The bed stands inside the spawner's exclusion box, and the box is centred on
-                # the bed, not the body: no night will ever let this one be slept in (run280
-                # waited 17 escalations on it). The bed has to be carried out to a pocket dug
-                # clear of the nest, and `place_bed_stronghold` lays it there.
                 if gs.slots_used >= INVENTORY_NEAR_FULL and (_droppable(gs, inv) or _march_shed(gs)):
                     out.append("drop_junk")
                 else:
                     out.append("move_bed_clear")
                 return out
-            if gs.phase == "night" and not gs.sleeping and _sleep_safe(gs):
-                out.append("sleep_stronghold")
-            else:
-                out.append("wait")
+            # Bed clear and standing but the pin not closed (a refused click, or a bed laid before
+            # the host recorded day clicks): re-click it. `place_bed_stronghold` resolves to a
+            # `sleep` call that finds the standing bed and clicks it, day or night - no wait for
+            # night, which is the step this phase no longer has. A body already mid-sleep has no
+            # click to make - the resolve refuses while `gs.sleeping` - so the offer stays empty
+            # rather than sit unresolved for a tick.
+            if gs.sleeping:
+                return out
+            out.append("place_bed_stronghold")
             return out
         # No bed and no wool to make one: gather it before the trek, the same gate the pre-fill
         # phase keeps ahead of travel - a bed at the base is the old spawn being left, so the
@@ -787,7 +790,28 @@ def resolve_stronghold(label: str, gs: GameState) -> Action | None:
                       {"block_name": hit.name, "count": 1},
                       "take the bed out of the nest's exclusion box so it can be re-laid clear of it")
     if label == "place_bed_stronghold":
-        if not _overworld(gs) or not _has_bed(inv) or _bed_at_stronghold(gs):
+        if not _overworld(gs):
+            return None
+        # Bed already standing beside the frame: re-click it to close the respawn pin (a refused
+        # click, or a bed laid before the host recorded day clicks). The `sleep` call finds the
+        # standing bed and clicks it, day or night; no bed needs to be carried for this.
+        if _bed_at_stronghold(gs):
+            if gs.sleeping:
+                return None
+            cell = _stronghold_bed_cell(gs)
+            if cell is not None and not _at_bed(gs, cell):
+                # The host walks to the bed inside the sleep call, but a 30 s route through a pocket
+                # dug for it is a tick the loop cannot see: walking it here keeps the click itself
+                # short and the progression measurable.
+                bx, by, bz = cell
+                return Action(label, "navigate",
+                              {"x": bx, "y": by, "z": bz, "range": 1,
+                               "dig": True, "scaffold": True},
+                              "walk to the stronghold bed to pin the respawn point")
+            return Action(label, "sleep", {},
+                          "click the stronghold bed to pin the respawn point there")
+        # No bed yet: carry one, walk to a clear stance, lay it and set the respawn in one call.
+        if not _has_bed(inv):
             return None
         cell = _bed_stronghold_stance(gs)
         if cell is None:
@@ -800,23 +824,6 @@ def resolve_stronghold(label: str, gs: GameState) -> Action | None:
                           "walk to a clear spot beside the stronghold frame for the bed")
         return Action(label, "sleep", {},
                       "place the bed beside the stronghold frame and set the respawn point")
-    if label == "sleep_stronghold":
-        if gs.phase != "night" or gs.sleeping or not _overworld(gs) or not _sleep_safe(gs):
-            return None
-        if not _bed_at_stronghold(gs):
-            return None
-        cell = _stronghold_bed_cell(gs)
-        if cell is not None and not _at_bed(gs, cell):
-            # The host walks to the bed inside the sleep call, but a 30 s route through a pocket
-            # dug for it is a tick the loop cannot see: walking it here keeps the sleep itself
-            # short and the progression measurable.
-            bx, by, bz = cell
-            return Action(label, "navigate",
-                          {"x": bx, "y": by, "z": bz, "range": 1,
-                           "dig": True, "scaffold": True},
-                          "walk to the stronghold bed before sleeping on it")
-        return Action(label, "sleep", {},
-                      "sleep at the stronghold to pin the respawn point there")
     return None
 
 

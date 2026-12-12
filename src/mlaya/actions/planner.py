@@ -2574,15 +2574,15 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
             mx, my, mz = (math.floor(v) for v in gs.pos)
             return Action(label, "navigate", {"x": mx, "y": my, "z": mz, "range": 1},
                           "stand still until sunrise - no weapon and no armour at night")
-        # Daytime at the stronghold frame with the respawn bed laid: the one step left is the sleep
-        # that pins the spawn, and that waits for night (`sleep_stronghold` offers `wait` here). The
-        # base-hold branch above cannot help - the base is ~1300 blocks off - and the phase shuts
-        # `go_home`/`explore`, so hold on the bed's own cell, a navigate that settles at once rather
-        # than a march off the frame it has to sleep at.
+        # At the stronghold frame with the respawn bed laid: the run's next step is the End crossing,
+        # and while that is gated the bot holds on the bed's own cell - right beside the portal it is
+        # about to enter - instead of wandering off the frame. The base-hold branch above cannot help
+        # (the base is ~1300 blocks off) and the phase shuts `go_home`, so this is the hold that
+        # keeps the body at the frame. A navigate to the cell it already stands on settles at once.
         if _bed_at_stronghold(gs) and gs.pos is not None:
             mx, my, mz = (math.floor(v) for v in gs.pos)
             return Action(label, "navigate", {"x": mx, "y": my, "z": mz, "range": 1},
-                          "hold at the stronghold bed until night, when the respawn sleep can run")
+                          "hold at the stronghold bed, beside the portal the run is about to enter")
         # Nothing to hold at: no base, no bed, night not falling. An offered label that resolves to
         # None is a dead end the loop reads as a stall (the same lesson `_way_home_known` carries),
         # and a navigate to the cell the body already stands on settles at once. run260's boxed bot

@@ -8997,65 +8997,62 @@ class StrongholdBedPhaseTest(unittest.TestCase):
         a = resolve("place_bed_stronghold", g)
         self.assertEqual(a.tool, "sleep")
 
-    def test_a_laid_bed_is_slept_in_at_night(self) -> None:
+    def test_a_laid_bed_is_clicked_to_pin_the_respawn(self) -> None:
+        # The host records a daytime bed click exactly like a night sleep, so a bed that already
+        # stands beside the frame is pinned by the click `place_bed_stronghold` resolves to - the
+        # separate night sleep is gone. Offered by day and night alike; the bot stands within click
+        # reach of the bed, so the step is the `sleep` call that clicks it.
         g = self._with_placed_bed(self._after_portal())
-        g.phase = "night"
         self.assertTrue(_bed_at_stronghold(g))
         self.assertFalse(getattr(g, "slept_at_stronghold", False))
-        self.assertEqual(stronghold_candidates(g), ["sleep_stronghold"])
-        a = resolve("sleep_stronghold", g)
-        self.assertEqual(a.tool, "sleep")
-        # The sleep is night-gated like any other: no bed-click by day.
-        g.phase = "day"
-        self.assertIsNone(resolve("sleep_stronghold", g))
+        for phase in ("day", "night"):
+            g.phase = phase
+            self.assertEqual(stronghold_candidates(g), ["place_bed_stronghold"])
+            a = resolve("place_bed_stronghold", g)
+            self.assertEqual(a.tool, "sleep")
 
-    def test_by_day_the_laid_bed_holds_at_the_frame_for_night(self) -> None:
-        # The sleep that pins the respawn only runs at night, so by day `sleep_stronghold` was
-        # offered on the laid bed yet resolved to nothing - an offer/resolve divergence that
-        # escalated every daytime tick. The bed is down and the one step left is that sleep, so the
-        # bot must not wander off the frame it has to sleep at: the day offers `wait`, which holds
-        # on the bed's own cell (`go_home`/`explore` are shut for this phase and would march it off).
-        g = self._with_placed_bed(self._after_portal())
-        g.phase = "day"
+    def test_the_re_click_walks_to_a_bed_out_of_click_reach(self) -> None:
+        # The re-click splits like the night sleep it replaces: a standing bed the body cannot
+        # reach from where it stands is walked to first, a navigate of its own, so the click that
+        # pins the respawn stays a short tick and the progression is measurable.
+        g = self._with_placed_bed(self._after_portal(pos=(101.0, 60.0, 208.0)))
         self.assertTrue(_bed_at_stronghold(g))
-        self.assertEqual(stronghold_candidates(g), ["wait"])
-        a = resolve("wait", g)
+        self.assertEqual(stronghold_candidates(g), ["place_bed_stronghold"])
+        a = resolve("place_bed_stronghold", g)
         self.assertEqual(a.tool, "navigate")
-        # Holds on the bot's own cell (it already stands beside the frame), so the navigate settles
-        # at once rather than marching anywhere.
-        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (101, 60, 200))
-        self.assertEqual(a.args["range"], 1)
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (100, 60, 201))
 
-    def test_a_hostile_at_the_bed_at_night_holds_rather_than_offers_a_refused_sleep(self) -> None:
-        # The resolve refuses the sleep with a hostile within `SLEEP_HOSTILE_CLEAR`, so the offer
-        # mirrors `_sleep_safe` too: a mob at the bedside at night offers `wait`, not a sleep the
-        # server would reject. (The combat reflex owns the body before this list is ever reached;
-        # the hold is only the fallback for the tick the reflex hands back.)
+    def test_a_hostile_outside_the_box_still_lets_the_pin_close(self) -> None:
+        # The respawn pin is a daytime bed click the host records like a night sleep, and a daytime
+        # interaction is not refused by nearby hostiles (that box is the night-sleep refusal). A
+        # lone `nearest_hostile` with no recorded box cell therefore does not hold the body: the
+        # click is still offered. Only a hostile *in the bed's box* - a recorded cell - marks the
+        # bed as sitting in the nest and moves it (the test below).
         g = self._with_placed_bed(self._after_portal())
-        g.phase = "night"
         g.nearest_hostile = 2.0
-        self.assertFalse(_sleep_safe(g))
-        self.assertEqual(stronghold_candidates(g), ["wait"])
+        g.hostile_cells = []
+        self.assertTrue(_bed_sleep_safe(g))
+        self.assertEqual(stronghold_candidates(g), ["place_bed_stronghold"])
+        self.assertEqual(resolve("place_bed_stronghold", g).tool, "sleep")
 
-    def test_the_chain_closes_once_the_bot_has_slept(self) -> None:
+    def test_the_chain_closes_once_the_respawn_is_pinned(self) -> None:
         g = self._with_placed_bed(self._after_portal())
         g.slept_at_stronghold = True
         self.assertEqual(stronghold_candidates(g), [])
 
-    def test_a_crossing_refused_on_the_pin_reopens_the_sleep(self) -> None:
-        # run276: the daytime bed click latched the pin, `enter_the_end` was refused three times with
-        # [END_PORTAL_RESPAWN_DISTANT] (the server never recorded that spawn), and the run drifted
-        # 160 blocks off the frame on iron chores. Clearing the latch shuts the entry window and puts
-        # the one step the run needs - the night sleep at the bed - back on the offer.
+    def test_a_crossing_refused_on_the_pin_reopens_the_bed(self) -> None:
+        # run276: the portal refused the crossing on the respawn pin
+        # [END_PORTAL_RESPAWN_DISTANT] and the run drifted 160 blocks off the frame on iron chores.
+        # Clearing the latch reopens the bed phase and puts the one step the run needs - the bed
+        # click that re-pins the respawn - back on the offer, day or night.
         g = self._with_placed_bed(self._after_portal())
         g.slept_at_stronghold = True
         self.assertIn("enter_the_end", end_candidates(g))
         self.assertEqual(stronghold_candidates(g), [])
         g.slept_at_stronghold = False
         self.assertEqual(end_candidates(g), [])
-        g.phase = "night"
-        self.assertEqual(stronghold_candidates(g), ["sleep_stronghold"])
-        self.assertEqual(resolve("sleep_stronghold", g).tool, "sleep")
+        self.assertEqual(stronghold_candidates(g), ["place_bed_stronghold"])
+        self.assertEqual(resolve("place_bed_stronghold", g).tool, "sleep")
 
     # --- the bed inside the spawner's box (run280's dead end) ---
 
@@ -9099,15 +9096,15 @@ class StrongholdBedPhaseTest(unittest.TestCase):
         self.assertEqual(a.args["block_name"], "white_bed")
 
     def test_a_nest_that_thins_out_leaves_the_bed_where_it_is(self) -> None:
-        # The spawner's population drops as the bot fights (run280 it160: zero silverfish, the sleep
-        # succeeded). With nothing in the box the bed stays and the night sleep is the step.
+        # The spawner's population drops as the bot fights (run280 it160: zero silverfish). With
+        # nothing in the box the bed stays and the bed click that pins the respawn is the step.
         g = self._with_placed_bed(self._after_portal(), dx=3, dz=-3)
         g.phase = "night"
         g.hostiles = [("silverfish", 0, None)]
         g.nearest_hostile = 17.9
         g.hostile_cells = []
         self.assertTrue(_bed_sleep_safe(g))
-        self.assertEqual(stronghold_candidates(g), ["sleep_stronghold"])
+        self.assertEqual(stronghold_candidates(g), ["place_bed_stronghold"])
 
     def test_the_relay_digs_a_pocket_on_the_far_side_of_the_nest(self) -> None:
         # Every cell beside the frame is in the box, so the stance is a pocket dug twelve blocks out
@@ -9125,7 +9122,7 @@ class StrongholdBedPhaseTest(unittest.TestCase):
         g2.hostile_cells = [(95, 60, 200)]
         self.assertEqual(_bed_pocket_cell(g2), (112, 60, 200))
 
-    def test_a_bed_laid_in_the_pocket_is_slept_in_and_not_hauled_home(self) -> None:
+    def test_a_bed_laid_in_the_pocket_is_clicked_and_not_hauled_home(self) -> None:
         g = self._with_placed_bed(self._after_portal(), dx=0, dz=-STRONGHOLD_BED_POCKET)
         g.pos = (100.0, 60.0, 188.0)
         g.phase = "night"
@@ -9136,8 +9133,8 @@ class StrongholdBedPhaseTest(unittest.TestCase):
         self.assertTrue(_bed_at_stronghold(g))      # twelve blocks out is still the stronghold's bed
         self.assertTrue(_bed_sleep_safe(g))
         self.assertFalse(_bed_needs_moving(g))      # not a cave bed to carry back to base
-        self.assertEqual(stronghold_candidates(g), ["sleep_stronghold"])
-        self.assertEqual(resolve("sleep_stronghold", g).tool, "sleep")
+        self.assertEqual(stronghold_candidates(g), ["place_bed_stronghold"])
+        self.assertEqual(resolve("place_bed_stronghold", g).tool, "sleep")
 
     def test_the_sleep_box_matches_the_game(self) -> None:
         g = self._after_portal()
@@ -9589,7 +9586,7 @@ class StrongholdOffersResolveTest(unittest.TestCase):
     The run206–208 bed bugs were one shape, three times over: a candidate whose offer gate read a
     weaker condition than its resolve gate, so the label sat on the list while `resolve` answered
     None - and the tick escalated (`hunt_wool` against string, `craft_bed_stronghold` without a
-    table, `sleep_stronghold` by day). Fixing them one by one leaves the shape free to come back, so
+    table). Fixing them one by one leaves the shape free to come back, so
     this is the class guard: build a representative stronghold state and assert `resolve` accepts
     every label `candidates` offers. A new offer whose precondition drifts from its resolve fails
     here instead of in a live run.
@@ -9693,7 +9690,7 @@ class StrongholdOffersResolveTest(unittest.TestCase):
         g.phase = "night"
         g.resources["white_bed"] = [BlockHit("white_bed", "white_bed",
                                              self.FRAME[0], self.FRAME[1], self.FRAME[2] + 1, 1.0)]
-        self.assertIn("sleep_stronghold", candidates(g))
+        self.assertIn("place_bed_stronghold", candidates(g))
         self._assert_every_offer_resolves(g)
 
     def test_the_return_trek_resolves(self) -> None:

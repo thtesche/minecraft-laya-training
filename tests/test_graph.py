@@ -4298,7 +4298,7 @@ class GoalStopTest(unittest.TestCase):
         g = self._complete()
         g.powder_stowed = True          # the expedition is what the overworld goal was preparing
         g.end_portal_active = True      # and the stronghold is what the expedition was for
-        g.slept_at_stronghold = True    # bed set and slept at the stronghold pins the respawn
+        g.slept_at_stronghold = True    # bed set and clicked at the stronghold pins the respawn
         g.dragon_slain = True           # and Phase 5's end: the ender dragon is dead
         # The kill lands in the End, where the stronghold bed is out of render: no bed stands beside
         # the frame in `gs.resources`. The goal reads the `slept_at_stronghold` latch for the respawn
@@ -7992,16 +7992,16 @@ class DeadEndTest(unittest.TestCase):
 
 
 class SleepStrongholdLatchTest(unittest.TestCase):
-    """The stronghold-respawn latch is pinned by an actual night sleep, never by a bed click.
+    """The stronghold-respawn latch is pinned by the bed click that sets the respawn, day or night.
 
-    `place_bed_stronghold` and `sleep_stronghold` both resolve first to a `navigate` to the
-    bedside and only then to the `sleep` that lays or clicks the bed. The latch keys on
+    `place_bed_stronghold` resolves first to a `navigate` to the bedside and only then to the `sleep`
+    that lays or clicks the bed. The latch keys on the label `place_bed_stronghold` and
     `action.tool == "sleep"` (mirroring `_note_bed`): the walk sets no spawn, and with the portal
     lit and a bed at the frame this latch closes the whole run, so latching it on a bare walk would
-    end the run before any bed was ever laid. A click is not a sleep either - by day the host
-    answers `respawnSet: true` without recording anything - so the latch also reads the payload's
-    `asleep`/`morning`, and `_note_end_crossing` clears it whenever the portal refuses the crossing
-    on the pin.
+    end the run before any bed was ever laid. The host records a daytime `activateBlock` respawn
+    exactly like a night sleep, so the latch reads the payload's `respawnSet` - the one field both
+    the day click and the night sleep set true - and `_note_end_crossing` clears it whenever the
+    portal refuses the crossing on the pin.
     """
 
     class _Action:
@@ -8030,8 +8030,9 @@ class SleepStrongholdLatchTest(unittest.TestCase):
                             "sleep": {"asleep": True, "morning": True, "respawnSet": True}})
 
     def _daytime_click(self) -> "_Result":
-        # What the host answers a daytime bed click with: `respawnSet: true`, but nothing recorded,
-        # because only `bot.sleep()` writes the personal respawn the portal guard reads.
+        # What the host answers a daytime bed click with: `respawnSet: true`, and - since the host
+        # records the daytime `activateBlock` respawn like a night sleep - that click now writes the
+        # personal respawn the portal guard reads, so `respawnSet` is trustworthy evidence.
         return self._Result({"status": "succeeded",
                             "sleep": {"asleep": False, "morning": False, "respawnSet": True,
                                       "observation": "Respawn point set at the bed, but daytime "
@@ -8048,14 +8049,16 @@ class SleepStrongholdLatchTest(unittest.TestCase):
         agent._note_sleep_stronghold(self._Action("go_home", "navigate"), True, {})
         self.assertFalse(agent._slept_at_stronghold)
 
-    def test_the_place_that_only_clicks_the_bed_by_day_does_not_latch(self) -> None:
-        # run276 it10: the bed went down beside the frame and the click answered `respawnSet: true`,
-        # yet the portal still refused the crossing with [END_PORTAL_RESPAWN_DISTANT] - the server
-        # never recorded that spawn. Latching here is what made three `enter_the_end` ticks fail.
+    def test_the_daytime_click_latches(self) -> None:
+        # The host now records the daytime `activateBlock` respawn, so a bed clicked by day is the
+        # same evidence a night sleep is: `respawnSet: true` closes the latch and the run no longer
+        # waits for night to pin the spawn. (run276 it10 latched on this click while the server had
+        # recorded nothing and three `enter_the_end` ticks were refused; with the host fix the click
+        # is real evidence, so latching on it is correct again.)
         agent = self._agent()
         agent._note_sleep_stronghold(self._Action("place_bed_stronghold", "sleep"), True, {},
                                      self._daytime_click())
-        self.assertFalse(agent._slept_at_stronghold)
+        self.assertTrue(agent._slept_at_stronghold)
 
     def test_the_place_that_sleeps_in_the_bed_at_night_latches(self) -> None:
         agent = self._agent()
@@ -8063,15 +8066,19 @@ class SleepStrongholdLatchTest(unittest.TestCase):
                                      self._night())
         self.assertTrue(agent._slept_at_stronghold)
 
-    def test_the_night_sleep_latches(self) -> None:
+    def test_a_click_that_sets_no_respawn_does_not_latch(self) -> None:
+        # A `sleep` that answers `respawnSet: false` - a refused interaction, a bed the server would
+        # not accept - leaves the goal open: nothing was pinned, so the run must keep trying.
         agent = self._agent()
-        agent._note_sleep_stronghold(self._Action("sleep_stronghold", "sleep"), True, {},
-                                     self._night())
-        self.assertTrue(agent._slept_at_stronghold)
+        agent._note_sleep_stronghold(
+            self._Action("place_bed_stronghold", "sleep"), True, {},
+            self._Result({"status": "succeeded", "sleep": {"asleep": False, "morning": False,
+                                                            "respawnSet": False}}))
+        self.assertFalse(agent._slept_at_stronghold)
 
     def test_a_refused_sleep_leaves_the_goal_open(self) -> None:
         agent = self._agent()
-        agent._note_sleep_stronghold(self._Action("sleep_stronghold", "sleep"), False, {})
+        agent._note_sleep_stronghold(self._Action("place_bed_stronghold", "sleep"), False, {})
         self.assertFalse(agent._slept_at_stronghold)
 
     def test_a_crossing_refused_on_the_pin_clears_the_latch(self) -> None:

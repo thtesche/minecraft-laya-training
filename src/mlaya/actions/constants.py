@@ -115,9 +115,8 @@ CRITERIA: dict[str, str] = {
     # The stronghold bed phase: after the portal opens, a bed beside the stronghold resets the
     # spawn point so a death in the End does not send the bot back to the old base.
     "craft_bed_stronghold": "craft a bed from any three wool of one colour and enough wood, ready to set the stronghold spawn",
-    "move_bed_clear": "take up a bed that stands inside the monster exclusion box around it and re-lay it in a pocket dug clear of the nest, so the stronghold sleep can happen at all",
-    "place_bed_stronghold": "walk to a clear spot beside the stronghold frame and lay the bed there, pinning the respawn point at the stronghold",
-    "sleep_stronghold": "sleep once in the stronghold bed to confirm the new spawn point, after which the run enters the End to fight the dragon",
+    "move_bed_clear": "take up a bed that stands inside the monster exclusion box around it and re-lay it in a pocket dug clear of the nest, so the respawn pinned at the stronghold is not inside the nest",
+    "place_bed_stronghold": "walk to a clear spot beside the stronghold frame and lay the bed there - or re-click a bed already standing - pinning the respawn point at the stronghold; the host records a daytime click like a night sleep, so no night is waited for",
     # Phase 5, the Ender Dragon fight (see `actions/end.py`). The combat tools are the server's;
     # the loop only filters which one the moment allows and books it on the loaded entity.
     "carve_pumpkin": "wear a carried carved pumpkin as a helmet, so looking at an enderman never provokes it in the End; best-effort, never blocks the crossing",

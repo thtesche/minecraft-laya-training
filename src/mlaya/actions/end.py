@@ -30,13 +30,15 @@ def end_complete(gs: GameState) -> bool:
 
 
 def _end_phase_active(gs: GameState) -> bool:
-    """The run owns the End fight: the end portal stands (stronghold done), the respawn is pinned by
-    a stronghold sleep, and the dragon is not yet dead.
+    """The run owns the End fight: the end portal stands (stronghold done), the respawn is pinned
+    by a bed at the stronghold, and the dragon is not yet dead.
 
     True in both windows the phase wears: the Overworld beside the portal (the first crossing and
     every death-respawn re-entry) and the End itself. `end_portal_active` and the `slept_at_stronghold`
     latch are the durable proofs the stronghold phase left behind; the live bed scan is not read here
     (it is False the moment the bot steps into the End), so the phase stays owned across the crossing.
+    The latch closes on the bed's `respawnSet` - a daytime bed click the host records like a night
+    sleep - so the pin needs no separate sleep step.
     """
     return (bool(gs.end_portal_active)
             and bool(getattr(gs, "slept_at_stronghold", False))
@@ -131,8 +133,8 @@ def _end_entry_candidates(gs: GameState) -> list[str]:
     regear = [] if _end_kit_ready(gs) else _end_regear_steps(gs)
     out.extend(regear)
     # Step through the active portal. The cell is the `activate_portal` centre (`end_portal_cell`),
-    # or the stronghold frame itself as a fallback. The respawn guard is met by the stronghold
-    # sleep - `_end_phase_active`, not the wider window - so a kit that cannot be topped up here
+    # or the stronghold frame itself as a fallback. The respawn guard is met by the bed pinned at the
+    # stronghold - `_end_phase_active`, not the wider window - so a kit that cannot be topped up here
     # still crosses, but a body that has not pinned its respawn never does; the supply gate is not,
     # and `resolve` carries `allow_low_supplies` when the arrow reserve cannot be built this far
     # from base (`_end_supplies_ready`).
