@@ -30,6 +30,12 @@ STRONGHOLD_TUNNEL_REACH = 64.0
 # A staircase the movement policy refuses (water or lava in the way) must not turn the phase into
 # an endless dig: after this many tries the offer falls back to the walk.
 STRONGHOLD_TUNNEL_TRIES = 3
+# How close the body has to stand to the recorded entrance for the dig to still be its own step.
+# `tunnel_to` carves from the dry shore, not from under the bot's feet, so a bot that already
+# walked to the entrance is in the dig's reach even when the frame itself sits further out than
+# `STRONGHOLD_TUNNEL_REACH` (run317: the mouth was 108 m from the frame column, and every try
+# died before the first hop).
+STRONGHOLD_ENTRANCE_REACH = 64.0
 # The eye/pearl item names and the counts (`ENDER_EYES`, `END_PORTAL_SOCKETS`, `EYE_THROW_BUFFER`)
 # live in `constants`: the frame has twelve sockets, `activate_portal` needs a carried eye for
 # every one not already generated filled, and the extra four are the throw margin - the estimate
@@ -250,8 +256,42 @@ def _tunnel_to_frame_wanted(gs: GameState) -> bool:
     x, _, z = gs.pos
     fx, _, fz = gs.stronghold_frame
     if math.hypot(x - fx, z - fz) > STRONGHOLD_TUNNEL_REACH:
-        return False
+        # The dig's own reach is the shore it carves from, not the frame: a bot that already
+        # stood at the recorded entrance is in `tunnel_to`'s reach even when the frame sits
+        # further out (run317: the mouth 108 m from the frame column). The exception is the
+        # bot's reach, not the entrance's - one that has not walked there is still on the march.
+        if gs.stronghold_entrance is None:
+            return False
+        ex, _, ez = gs.stronghold_entrance
+        if math.hypot(x - ex, z - ez) > STRONGHOLD_ENTRANCE_REACH:
+            return False
     return gs.frame_tunnel_tries < STRONGHOLD_TUNNEL_TRIES
+
+
+def _frame_walk_target(gs: GameState) -> tuple[int, int, int] | None:
+    """The cell `travel_to_stronghold` walks to, or None when there is nowhere to walk.
+
+    A shallow frame is the walk's target: the pathfinder crosses the column. A deep frame is not
+    - navigating at the seabed cell it sits under is the dead end the dig replaced (run317:
+    twelve `NAVIGATION_STOPPED` ticks on the column after the dig's tries were spent). Away
+    from the column the march still owns the tick: the legs are surface terrain and the
+    pathfinder crosses them the way it crossed run173's 1400 blocks. Near it the walk's only
+    sane address is the dry entrance the tunnel recorded; with none recorded there is nowhere
+    to walk, and the label stays off the offer instead of burning ticks on a column no route
+    reaches.
+    """
+    descent = _frame_descent(gs)
+    if descent is None:
+        return None
+    if descent < STRONGHOLD_TUNNEL_DESCENT:
+        return gs.stronghold_frame
+    if gs.pos is None or gs.stronghold_frame is None:
+        return None
+    x, _, z = gs.pos
+    fx, _, fz = gs.stronghold_frame
+    if math.hypot(x - fx, z - fz) > STRONGHOLD_TUNNEL_REACH:
+        return gs.stronghold_frame
+    return gs.stronghold_entrance
 
 
 def _at_stronghold(gs: GameState) -> bool:
@@ -492,8 +532,13 @@ def stronghold_candidates(gs: GameState) -> list[str]:
                 if gs.slots_used >= INVENTORY_NEAR_FULL and (_droppable(gs, inv) or _march_shed(gs)):
                     out.append("drop_junk")
                 # A frame buried under the surface has no pathfinder route: the walk would time out
-                # on the column (run275 it4), so the staircase is the step that owns the tick.
-                out.append("tunnel_to_frame" if _tunnel_to_frame_wanted(gs) else "travel_to_stronghold")
+                # on the column (run275 it4), so the staircase is the step that owns the tick. With
+                # the tries spent and no dry entrance recorded there is nowhere to walk either, and
+                # the label stays off the offer instead of navigating at the seabed cell (run317).
+                if _tunnel_to_frame_wanted(gs):
+                    out.append("tunnel_to_frame")
+                elif _frame_walk_target(gs) is not None:
+                    out.append("travel_to_stronghold")
             return out
         # Standing at the frame: lay the carried bed, or craft one from the carried wool.
         if _has_bed(inv):
@@ -553,8 +598,13 @@ def stronghold_candidates(gs: GameState) -> list[str]:
             if gs.slots_used >= INVENTORY_NEAR_FULL and (_droppable(gs, inv) or _march_shed(gs)):
                 out.append("drop_junk")
             # Same split as the trek's own travel step: a frame deep under the ground is not a
-            # navigate target, it is a dig the host carves as one action.
-            out.append("tunnel_to_frame" if _tunnel_to_frame_wanted(gs) else "travel_to_stronghold")
+            # navigate target, it is a dig the host carves as one action. Past the dig's cap the
+            # walk aims at the recorded dry entrance - or at nothing at all near the column, where
+            # the seabed cell under the frame is the dead end run317 burned twelve ticks on.
+            if _tunnel_to_frame_wanted(gs):
+                out.append("tunnel_to_frame")
+            elif _frame_walk_target(gs) is not None:
+                out.append("travel_to_stronghold")
             return out
         # No frame the loop knows the position of yet: throw the eyes and let the server find it.
         out.append("locate_stronghold")
@@ -724,13 +774,21 @@ def resolve_stronghold(label: str, gs: GameState) -> Action | None:
         # frame reached, there is nothing left to walk to.
         if _at_stronghold(gs):
             return None
-        cell = gs.stronghold_frame
+        # The target is the walk's, not the frame's: near a deep column the seabed cell under
+        # the frame is the dead end the dig replaced (run317), so the walk aims at the frame
+        # only where the pathfinder can cross it and at the tunnel's dry entrance where it
+        # cannot. With neither, there is nowhere to walk and the step resolves to nothing.
+        cell = _frame_walk_target(gs)
         if cell is None:
             return None
         x, y, z = cell
-        why = (f"walk back to the end portal frame at {x},{y},{z} to lay the respawn bed beside it"
-               if gs.end_portal_active
-               else f"walk to the confirmed end portal frame at {x},{y},{z} to fill its sockets")
+        if cell == gs.stronghold_entrance and cell != gs.stronghold_frame:
+            why = (f"walk to the dry stronghold entrance at {x},{y},{z} the tunnel recorded, "
+                   "the start of the staircase the frame sits under")
+        else:
+            why = (f"walk back to the end portal frame at {x},{y},{z} to lay the respawn bed beside it"
+                   if gs.end_portal_active
+                   else f"walk to the confirmed end portal frame at {x},{y},{z} to fill its sockets")
         return Action(label, "navigate", {"x": x, "y": y, "z": z,
                                          "range": STRONGHOLD_ARRIVAL_RANGE,
                                          "dig": True, "scaffold": True}, why)

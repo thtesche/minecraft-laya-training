@@ -8655,12 +8655,62 @@ class StrongholdBuriedFrameTest(unittest.TestCase):
 
     def test_the_dig_gives_way_after_three_tries(self) -> None:
         # A staircase the movement policy refuses (water or lava in the way) must not own the
-        # phase forever; past the cap the offer falls back to the walk.
+        # phase forever; past the cap the dig leaves the offer. And with no dry entrance
+        # recorded there is nowhere to walk either: navigating at the seabed cell the frame
+        # sits under is the dead end the dig replaced (run317: twelve NAVIGATION_STOPPED ticks
+        # on the column). The label stays off the offer and the stall guard takes the tick.
         g = self._at_the_stronghold()
         g.frame_tunnel_tries = STRONGHOLD_TUNNEL_TRIES
         self.assertFalse(_tunnel_to_frame_wanted(g))
-        self.assertIn("travel_to_stronghold", candidates(g))
         self.assertIsNone(resolve("tunnel_to_frame", g))
+        self.assertNotIn("travel_to_stronghold", candidates(g))
+        self.assertIsNone(resolve("travel_to_stronghold", g))
+
+    def test_the_spent_dig_walks_to_the_recorded_entrance(self) -> None:
+        # The walk's address near a deep column is the dry entrance the tunnel recorded - the
+        # staircase's start - never the seabed cell under the frame (run317's dead end).
+        g = self._at_the_stronghold()
+        g.frame_tunnel_tries = STRONGHOLD_TUNNEL_TRIES
+        g.stronghold_entrance = (2050, 63, 700)
+        self.assertNotIn("tunnel_to_frame", candidates(g))
+        self.assertIn("travel_to_stronghold", candidates(g))
+        a = resolve("travel_to_stronghold", g)
+        self.assertEqual(a.tool, "navigate")
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (2050, 63, 700))
+        self.assertIn("entrance", a.rationale)
+
+    def test_the_walk_ignores_the_entrance_when_the_frame_is_far(self) -> None:
+        # The dead-end guard is the column's, not the trek's: a frame far off is still the
+        # march's target, entrance or not - the pathfinder crosses the surface legs (run173
+        # walked 1400 blocks this way) and the dig takes over once the body is near.
+        g = self._at_the_stronghold()
+        g.pos = (-10, 65, 60)
+        g.stronghold_entrance = (2050, 63, 700)
+        a = resolve("travel_to_stronghold", g)
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), self.FRAME)
+
+    def test_a_bot_at_the_entrance_is_in_the_digs_reach(self) -> None:
+        # `tunnel_to` carves from the dry shore, not from under the bot's feet: standing at
+        # the recorded entrance the dig is its own step again even though the frame sits
+        # further out than the walk's reach (run317: the mouth 108 m from the frame column,
+        # every try dying before the first hop).
+        g = self._at_the_stronghold()
+        g.stronghold_entrance = (2000, 63, 640)
+        g.pos = (2000.5, 63.0, 640.5)
+        self.assertTrue(_tunnel_to_frame_wanted(g))
+        self.assertIn("tunnel_to_frame", candidates(g))
+        a = resolve("tunnel_to_frame", g)
+        self.assertEqual(a.args["target"], {"x": 2090, "y": -10, "z": 720})
+
+    def test_the_entrance_does_not_reach_across_the_map(self) -> None:
+        # The exception is the bot's own reach, not the entrance's: a bot that has not walked
+        # to the recorded shore is still on the march to the frame.
+        g = self._at_the_stronghold()
+        g.pos = (-10, 65, 60)
+        g.stronghold_entrance = (2000, 63, 640)
+        self.assertFalse(_tunnel_to_frame_wanted(g))
+        a = resolve("travel_to_stronghold", g)
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), self.FRAME)
 
     def test_the_dig_closes_once_the_body_is_at_the_frame(self) -> None:
         g = self._at_the_stronghold()
