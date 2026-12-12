@@ -460,6 +460,16 @@ STRONGHOLD_FRAME_SQL = (
     "SELECT payload_json FROM events WHERE event_type = 'stronghold_located' "
     "ORDER BY event_id DESC LIMIT 1")
 
+# The dry shore a `tunnel_to` established for that frame: the staircase's start, and the only
+# cell the walk can aim at near a deep column once the dig's tries are spent. run316/317: every
+# try died on the shore step's refusal and the fallback navigate sat the bot on the seabed cell
+# the frame sits under - twelve `NAVIGATION_STOPPED` ticks on a column no route reaches. The
+# server records the mouth under the same durable `search_id` as soon as the shore step succeeds,
+# so it outlives the process like the frame row does.
+STRONGHOLD_MOUTH_SQL = (
+    "SELECT position_json FROM stronghold_landmarks "
+    "WHERE kind = 'mouth' AND search_id = 'stronghold' ORDER BY created_at DESC LIMIT 1")
+
 # The block a locate confirmation names when the frame is real. A settlement that merely carries a
 # coordinate - a navigate's start, a body position - does not name it, and is not a frame.
 END_PORTAL_FRAME_BLOCK = "end_portal_frame"
@@ -613,6 +623,47 @@ def parse_frame_confirmation(payload: Any) -> tuple[int, int, int] | None:
             frame = walk(_json_cell(raw))
             if frame is not None:
                 return frame
+    return walk(payload)
+
+
+def parse_stronghold_mouth(payload: Any) -> tuple[int, int, int] | None:
+    """The dry shore a `tunnel_to` recorded, however it reached the loop.
+
+    Read from the server's `stronghold_landmarks` row (a restart) and from the tunnel result's
+    own evidence (live): both carry the same `{x, y, z}` position object - the settlement under
+    the key `mouth`, the landmark query as the position column itself, so a row's cell is the
+    mouth and nothing else. A tunnel that never reached dry land records no mouth (run317's
+    shape, where the shore step died and the settlement carries `mouth: null`), and no mouth is
+    no entrance - not a walk's target.
+    """
+    def position(value: Any) -> tuple[int, int, int] | None:
+        if not isinstance(value, dict):
+            return None
+        x, y, z = value.get("x"), value.get("y"), value.get("z")
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y, z)):
+            return (int(x), int(y), int(z))
+        return None
+
+    def walk(cur: Any) -> tuple[int, int, int] | None:
+        found: tuple[int, int, int] | None = None
+        stack = [cur]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                if "mouth" in node:
+                    found = found or position(node["mouth"])
+                stack.extend(node.values())
+            elif isinstance(node, list):
+                stack.extend(node)
+        return found
+
+    for row in _query_rows(payload):
+        cells = row if isinstance(row, list) else [row]
+        for raw in cells:
+            cell = _json_cell(raw)
+            mouth = walk(cell) or position(cell)
+            if mouth is not None:
+                return mouth
     return walk(payload)
 
 
@@ -1363,6 +1414,12 @@ class GameState:
     # as soon as a frame chunk loads, so the confirmation can sit a hundred metres off the body and
     # the frame never appears in the 64 m scan `activate_end_portal` aims at.
     stronghold_frame: tuple[int, int, int] | None = None
+    # The dry shore a `tunnel_to` established for that frame (`Agent._note_frame_tunnel`, restored
+    # from the server's `stronghold_landmarks` row): the staircase's start. A deep frame the walk
+    # cannot dig to is navigated to *this* once the dig's tries are spent - never to the seabed
+    # cell the frame sits under (run317's dead end: twelve `NAVIGATION_STOPPED` ticks on the
+    # column). No mouth, no entrance: a tunnel that died before the shore step has none.
+    stronghold_entrance: tuple[int, int, int] | None = None
     # How many staircase digs the loop has already tried for that frame (`Agent._note_frame_tunnel`).
     # A dig the movement policy refuses - water or lava in the way - must not become the phase's
     # permanent answer, so the offer falls back to the walk once `STRONGHOLD_TUNNEL_TRIES` is spent.
@@ -1584,6 +1641,8 @@ class GameState:
             "end_portal_active": self.end_portal_active,
             "slept_at_stronghold": self.slept_at_stronghold,
             "stronghold_frame": list(self.stronghold_frame) if self.stronghold_frame else None,
+            "stronghold_entrance": (list(self.stronghold_entrance)
+                                    if self.stronghold_entrance else None),
             "powder_cells": [list(cell) for cell in self.powder_cells],
             "powder_bank": self.powder_bank,
             "frame_eyes": self.frame_eyes,
@@ -1633,7 +1692,7 @@ class GameState:
                       "nether_travel", "powder_stowed", "powder_exhausted", "pearl_wave_trips",
                       "nether_trip",
                       "stronghold_estimated", "end_portal_active", "slept_at_stronghold",
-                      "stronghold_frame", "powder_cells",
+                      "stronghold_frame", "stronghold_entrance", "powder_cells",
                       "powder_bank", "frame_eyes", "frontier_heading", "frontier_distance", "warped_forest",
                       "explore_stalls", "nether_landmarks", "dead_end_cells",
                       "dragon_id", "dragon_health", "dragon_phase", "dragon_perched",
@@ -1653,7 +1712,7 @@ class GameState:
         # stays a list is unhashable wherever a predicate puts it in a set (`_bed_reach_stance`
         # does `set(_bed_cells(gs))`, so a replayed tick raised where the live one never could).
         for field in ("base", "chest_pos", "furnace_pos", "smoker_pos", "bed_pos",
-                      "nether_arrival", "nether_gate", "stronghold_frame"):
+                      "nether_arrival", "nether_gate", "stronghold_frame", "stronghold_entrance"):
             value = getattr(gs, field)
             if isinstance(value, (list, tuple)) and len(value) == 3:
                 setattr(gs, field, tuple(int(v) for v in value))

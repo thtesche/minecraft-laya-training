@@ -1898,5 +1898,43 @@ class FrameConfirmationParseTest(unittest.TestCase):
         self.assertIsNone(perception.parse_frame_confirmation({"block": "end_portal_frame"}))
 
 
+class StrongholdMouthParseTest(unittest.TestCase):
+    """The dry shore a `tunnel_to` established is the walk's address near a deep frame.
+
+    run317/316: every dig try died on the shore column's HEIGHT_REQUIRED refusal, the tries were
+    spent, and the fallback navigate sat the bot on the seabed cell the frame sits under - twelve
+    `NAVIGATION_STOPPED` ticks on a column no route reaches. The mouth the tunnel records (the
+    server's `stronghold_landmarks` row, and the same position in every settlement's evidence) is
+    the only cell the walk can still aim at there.
+    """
+
+    MOUTH = {"x": -312, "y": 68, "z": -1720}
+
+    def test_the_tunnel_result_carries_the_mouth(self) -> None:
+        result = {"status": "partial", "target": {"x": -269, "y": -36, "z": -1819},
+                  "mouth": self.MOUTH, "reachedTarget": False}
+        self.assertEqual(perception.parse_stronghold_mouth(result), (-312, 68, -1720))
+
+    def test_a_nested_mouth_is_still_the_mouth(self) -> None:
+        payload = {"response": {"data": {"result": {"output": {"result": {"mouth": self.MOUTH}}}}}}
+        self.assertEqual(perception.parse_stronghold_mouth(payload), (-312, 68, -1720))
+
+    def test_a_landmark_row_is_read_as_json(self) -> None:
+        row = {"response": {"data": {"result": {"query": {"rows": [[json.dumps(self.MOUTH)]]}}}}}
+        self.assertEqual(perception.parse_stronghold_mouth(row), (-312, 68, -1720))
+
+    def test_a_tunnel_that_never_reached_dry_land_has_no_entrance(self) -> None:
+        # run317's shape: the shore step died before any mouth was recorded, so the settlement
+        # carries `mouth: null` - no address, not a walk's target.
+        result = {"status": "failed", "error": "Could not reach dry land near -312, -1720.",
+                  "mouth": None}
+        self.assertIsNone(perception.parse_stronghold_mouth(result))
+
+    def test_a_mouth_that_is_not_a_full_position_is_not_a_cell(self) -> None:
+        self.assertIsNone(perception.parse_stronghold_mouth({"mouth": {"x": -312, "z": -1720}}))
+        self.assertIsNone(perception.parse_stronghold_mouth({"navigation": {"status": "succeeded"}}))
+        self.assertIsNone(perception.parse_stronghold_mouth(None))
+
+
 if __name__ == "__main__":
     unittest.main()

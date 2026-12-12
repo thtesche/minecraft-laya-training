@@ -5118,6 +5118,7 @@ class WorldBootstrapTest(unittest.IsolatedAsyncioTestCase):
         agent._end_portal_active = False
         agent._stronghold_estimated = False
         agent._stronghold_frame = None
+        agent._stronghold_entrance = None
         agent._frame_relocates = 0
         agent._nether_entered = False
         agent._frame_eyes = 0
@@ -5167,11 +5168,12 @@ class WorldBootstrapTest(unittest.IsolatedAsyncioTestCase):
                                             perception.DIMENSION_LEDGER_SQL,
                                             perception.BEARING_SQL,
                                             perception.STRONGHOLD_FRAME_SQL,
+                                            perception.STRONGHOLD_MOUTH_SQL,
                                             perception.CHECKPOINT_READ_SQL)})
         agent = self._agent(mcp)
         for _ in range(3):
             await agent._bootstrap_world(GameState())
-        self.assertEqual(len(mcp.sql), 7)
+        self.assertEqual(len(mcp.sql), 8)
 
     async def test_a_world_with_nothing_in_it_boots_without_a_latch(self) -> None:
         agent = self._agent(self._Mcp({}))
@@ -5201,6 +5203,28 @@ class WorldBootstrapTest(unittest.IsolatedAsyncioTestCase):
         agent = self._agent(mcp)
         await agent._bootstrap_world(GameState())
         self.assertEqual(agent._stronghold_frame, (-269, -36, -1819))
+
+    async def test_the_landmark_row_restores_the_dry_entrance(self) -> None:
+        # run317: the digs died on the shore column and the fallback navigated at the seabed cell
+        # under the frame - twelve ticks on a column no route reaches. The mouth the tunnel
+        # recorded in `stronghold_landmarks` is the walk's address there, and it outlives the
+        # process like the frame row does.
+        mcp = self._Mcp({
+            perception.STRONGHOLD_MOUTH_SQL: [[json.dumps({"x": -312, "y": 68, "z": -1720})]],
+        })
+        agent = self._agent(mcp)
+        await agent._bootstrap_world(GameState(dimension="minecraft:overworld"))
+        self.assertEqual(agent._stronghold_entrance, (-312, 68, -1720))
+
+    async def test_the_checkpoint_note_restores_the_entrance(self) -> None:
+        # The note carries the entrance the way it carries the frame address: a restart that reads
+        # the note alone - the landmark query a world without the table would fail - still walks to
+        # the staircase's start instead of the seabed cell.
+        note = (perception.CHECKPOINT_PREFIX + ' {"stronghold_entrance": [-312, 68, -1720]}')
+        mcp = self._Mcp({perception.CHECKPOINT_READ_SQL: [[note]]})
+        agent = self._agent(mcp)
+        await agent._bootstrap_world(GameState())
+        self.assertEqual(agent._stronghold_entrance, (-312, 68, -1720))
 
 
 class CheckpointTest(unittest.IsolatedAsyncioTestCase):
@@ -5237,6 +5261,7 @@ class CheckpointTest(unittest.IsolatedAsyncioTestCase):
         agent._end_portal_active = False
         agent._stronghold_estimated = False
         agent._stronghold_frame = None
+        agent._stronghold_entrance = None
         agent._frame_relocates = 0
         agent._pearl_wave_trips = 0
         agent._barter_attempts = 0
@@ -5294,6 +5319,7 @@ class CheckpointTest(unittest.IsolatedAsyncioTestCase):
         agent._powder_bank = 18
         agent._powder_cells = [(-10, 70, -49)]
         agent._frame_eyes = 4
+        agent._stronghold_entrance = (-312, 68, -1720)
         gs = self._state(agent)
         await agent._write_checkpoint(gs, "run end at iteration 40")
         payload = json.loads(mcp.calls[0]["args"]["note"][len(perception.CHECKPOINT_PREFIX):])
@@ -5302,6 +5328,7 @@ class CheckpointTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["powder_bank"], 18)
         self.assertEqual(payload["powder_cells"], [[-10, 70, -49]])
         self.assertEqual(payload["frame_eyes"], 4)
+        self.assertEqual(payload["stronghold_entrance"], [-312, 68, -1720])
         self.assertTrue(payload["phase"])
 
     async def test_a_refused_note_is_logged_once_and_does_not_stop_the_run(self) -> None:
@@ -5328,6 +5355,7 @@ class CheckpointTest(unittest.IsolatedAsyncioTestCase):
         agent._end_portal_active = False
         agent._stronghold_estimated = False
         agent._stronghold_frame = None
+        agent._stronghold_entrance = None
         agent._frame_relocates = 0
         agent._pearl_wave_trips = 0
         agent._barter_attempts = 0
@@ -6932,6 +6960,58 @@ class NetherCrossingTest(unittest.TestCase):
         # A walk tick books nothing: the counter is the dig's, not the trek's.
         agent._note_frame_tunnel(Action("travel_to_stronghold", "navigate", {"x": 2090}, ""), True, None)
         self.assertEqual(agent._frame_tunnel_tries, 2)
+
+    def test_a_tunnel_result_books_the_entrance_it_reached(self) -> None:
+        # run317: the dig's tries were spent on the shore column and the fallback navigate then
+        # sat the bot on the seabed cell under the frame. The mouth the tunnel recorded - carried
+        # in every settlement's evidence once the shore step succeeded - is the address the walk
+        # can still aim at near a deep frame.
+        agent = self._agent()
+        agent.log = []
+        agent._frame_tunnel_tries = 0
+        agent._stronghold_frame = (-269, -36, -1819)
+        agent._stronghold_entrance = None
+        dig = Action("tunnel_to_frame", "tunnel_to",
+                     {"target": {"x": -269, "y": -36, "z": -1819}, "search_id": "stronghold"}, "")
+        agent._note_frame_tunnel(dig, False, SimpleNamespace(
+            data={"status": "partial", "mouth": {"x": -312, "y": 68, "z": -1720},
+                  "reachedTarget": False},
+            text="Staircase stopped before the frame."))
+        self.assertEqual(agent._stronghold_entrance, (-312, 68, -1720))
+        self.assertIn("stronghold_entrance", [r["reason"] for r in agent.log])
+
+    def test_a_dig_that_never_reached_dry_land_books_no_entrance(self) -> None:
+        # run317's shape: the shore step died, so the settlement carries `mouth: null` - there
+        # is no address to book, and the walk has nothing to aim at near the column.
+        agent = self._agent()
+        agent.log = []
+        agent._frame_tunnel_tries = 0
+        agent._stronghold_frame = (-269, -36, -1819)
+        agent._stronghold_entrance = None
+        dig = Action("tunnel_to_frame", "tunnel_to",
+                     {"target": {"x": -269, "y": -36, "z": -1819}, "search_id": "stronghold"}, "")
+        agent._note_frame_tunnel(dig, False, SimpleNamespace(
+            data={"status": "failed", "mouth": None}, text="Could not reach dry land."))
+        self.assertIsNone(agent._stronghold_entrance)
+
+    def test_a_drained_tunnel_books_the_entrance_too(self) -> None:
+        # run273's drain shape, applied to the dig: the settlement outlives its own tick, and the
+        # mouth inside it is booked the way the frame inside a drained locate is.
+        agent = self._agent()
+        agent.log = []
+        agent._frame_tunnel_tries = 0
+        agent._stronghold_frame = (-269, -36, -1819)
+        agent._stronghold_entrance = None
+        settled = SimpleNamespace(ok=True, action_id="a1",
+                                  data={"status": "partial", "mouth": {"x": -312, "y": 68, "z": -1720}},
+                                  text="Staircase stopped before the frame.")
+        tick = SimpleNamespace(ok=False, action_id="110a77bd", data=None,
+                               text="[BODY_HELD] action 110a77bd still running", drained=(settled,))
+        agent._note_drained(tick)
+        self.assertEqual(agent._stronghold_entrance, (-312, 68, -1720))
+        self.assertEqual([r["reason"] for r in agent.log
+                          if r.get("reason") == "drained_entrance_confirmation"],
+                         ["drained_entrance_confirmation"])
 
     def test_lighting_the_gate_is_remembered_after_the_bot_walks_off_it(self) -> None:
         # `_portal_lit` is a scan read: the gate only shows up while its chunk is loaded. A run

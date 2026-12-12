@@ -66,6 +66,10 @@ class DurableFacts:
     # row. A run restarted at the stronghold's doorstep otherwise has to re-run the locate to learn
     # where the frame is.
     stronghold_frame: tuple[int, int, int] | None = None
+    # The dry shore a `tunnel_to` established for that frame, from its `stronghold_landmarks` row:
+    # the walk's only address near a deep column once the dig's tries are spent (run317's dead-end
+    # fallback navigated at the seabed cell under the frame and timed out on it twelve ticks).
+    stronghold_entrance: tuple[int, int, int] | None = None
     # Counters only this run knows, restored from the loop's own checkpoint note.
     pearl_wave_trips: int = 0
     barter_attempts: int = 0
@@ -173,6 +177,16 @@ async def bootstrap_progress(executor) -> DurableFacts:
         facts.stronghold_frame = perception.parse_frame_confirmation(
             await read(perception.STRONGHOLD_FRAME_SQL,
                        "read the end portal frame this world's locate confirmed"))
+    except Exception:
+        pass
+
+    # e3) The dry shore the staircase tunnel established for that frame: the walk's address once
+    #     the dig's tries are spent, so a restart near a deep column walks to the staircase's
+    #     start instead of the seabed cell under the frame.
+    try:
+        facts.stronghold_entrance = perception.parse_stronghold_mouth(
+            await read(perception.STRONGHOLD_MOUTH_SQL,
+                       "read the dry entrance the stronghold tunnel recorded"))
     except Exception:
         pass
 

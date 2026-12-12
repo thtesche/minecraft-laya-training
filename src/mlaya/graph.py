@@ -1002,6 +1002,11 @@ class Agent:
         # walk to before `activate_end_portal` can aim at anything. A locate "succeeds" the moment a
         # frame chunk loads, so this is the only record of where the frame actually is.
         self._stronghold_frame: tuple[int, int, int] | None = None
+        # The dry shore a `tunnel_to` established for that frame (`_note_frame_tunnel`, restored
+        # from the server's `stronghold_landmarks` row): the staircase's start, and the walk's only
+        # address near a deep column once the dig's tries are spent (run317's dead end navigated
+        # at the seabed cell under the frame and timed out on it twelve ticks running).
+        self._stronghold_entrance: tuple[int, int, int] | None = None
         # How many times a `[PORTAL_NO_FRAME]` has thrown that address away (see `_note_portal`).
         self._frame_relocates = 0
         # How many staircase digs the loop has tried for that frame (`_note_frame_tunnel`): the
@@ -1091,6 +1096,9 @@ class Agent:
         if facts.stronghold_frame and not self._stronghold_frame:
             self._stronghold_frame = facts.stronghold_frame
             restored.append("stronghold_frame")
+        if facts.stronghold_entrance and not self._stronghold_entrance:
+            self._stronghold_entrance = facts.stronghold_entrance
+            restored.append("stronghold_entrance")
         if facts.nether_entered and not self._nether_entered:
             self._nether_entered = True
             restored.append("nether_entered")
@@ -1120,6 +1128,11 @@ class Agent:
             if isinstance(frame, (list, tuple)) and len(frame) == 3 and not self._stronghold_frame:
                 self._stronghold_frame = tuple(int(v) for v in frame)
                 restored.append("stronghold_frame")
+            entrance = note.get("stronghold_entrance")
+            if (isinstance(entrance, (list, tuple)) and len(entrance) == 3
+                    and not self._stronghold_entrance):
+                self._stronghold_entrance = tuple(int(v) for v in entrance)
+                restored.append("stronghold_entrance")
             # Phase 5: the stronghold sleep, the End crossing, the dragon's death and the portal
             # cell. A restart in the Overworld entry window reads these back so the End candidates
             # reopen (the sleep already pinned the respawn) instead of re-running the bed chain.
@@ -1259,6 +1272,7 @@ class Agent:
         gs.slept_at_stronghold = getattr(self, "_slept_at_stronghold", False)
         gs.stronghold_estimated = self._stronghold_estimated
         gs.stronghold_frame = self._stronghold_frame
+        gs.stronghold_entrance = getattr(self, "_stronghold_entrance", None)
         gs.powder_exhausted = self._powder_exhausted
         gs.frame_tunnel_tries = getattr(self, "_frame_tunnel_tries", 0)
         gs.pearl_wave_trips = self._pearl_wave_trips
@@ -2549,6 +2563,7 @@ class Agent:
         gs.slept_at_stronghold = getattr(self, "_slept_at_stronghold", False)
         gs.stronghold_estimated = self._stronghold_estimated
         gs.stronghold_frame = self._stronghold_frame
+        gs.stronghold_entrance = getattr(self, "_stronghold_entrance", None)
         gs.powder_exhausted = self._powder_exhausted
         gs.frame_tunnel_tries = getattr(self, "_frame_tunnel_tries", 0)
         gs.pearl_wave_trips = self._pearl_wave_trips
@@ -2613,6 +2628,8 @@ class Agent:
             "end_portal_active": self._end_portal_active,
             "stronghold_estimated": self._stronghold_estimated,
             "stronghold_frame": list(self._stronghold_frame) if self._stronghold_frame else None,
+            "stronghold_entrance": (list(self._stronghold_entrance)
+                                    if self._stronghold_entrance else None),
             "pearl_wave_trips": self._pearl_wave_trips,
             "barter_attempts": self._barter_attempts,
             # Phase 5: the stronghold sleep that pins the respawn, the End crossing, the dragon's
@@ -3502,8 +3519,9 @@ class Agent:
         stronghold it had just found.
 
         Only facts a settlement proves on its own are booked here - the frame cell is the one that
-        costs a run. A delta is not recoverable from a drain: the before/after pair belongs to the
-        tick that ran the action, not to the one that drained it.
+        costs a run, and a drained tunnel's mouth the one that costs the walk near a deep column
+        (run317's dead end). A delta is not recoverable from a drain: the before/after pair
+        belongs to the tick that ran the action, not to the one that drained it.
         """
         for settled in getattr(res, "drained", ()):
             frame = perception.parse_frame_confirmation(getattr(settled, "data", None))
@@ -3517,6 +3535,11 @@ class Agent:
                 self._stronghold_estimated = True
                 self.log.append({"stage": "policy", "reason": "drained_frame_confirmation",
                                  "action_id": settled.action_id, "frame": list(frame)})
+            mouth = perception.parse_stronghold_mouth(getattr(settled, "data", None))
+            if mouth is not None and getattr(self, "_stronghold_entrance", None) != mouth:
+                self._stronghold_entrance = mouth
+                self.log.append({"stage": "policy", "reason": "drained_entrance_confirmation",
+                                 "action_id": settled.action_id, "entrance": list(mouth)})
 
     def _note_frame_tunnel(self, action, ok: bool, res=None) -> None:
         """Count a staircase dig toward the confirmed frame.
@@ -3533,6 +3556,15 @@ class Agent:
         self.log.append({"stage": "policy", "reason": "frame_tunnel_dig",
                         "attempt": self._frame_tunnel_tries,
                         "frame": list(self._stronghold_frame or []), "ok": bool(ok)})
+        # The dig's dry shore, recorded by the server under the same `search_id` and carried in
+        # every settlement's evidence once the shore step succeeded: the walk's address near a
+        # deep column once the tries are spent (run317's dead end was a navigate at the seabed
+        # cell under the frame). A dig that died before the shore step has no mouth to book.
+        mouth = perception.parse_stronghold_mouth(getattr(res, "data", None))
+        if mouth is not None and getattr(self, "_stronghold_entrance", None) != mouth:
+            self._stronghold_entrance = mouth
+            self.log.append({"stage": "policy", "reason": "stronghold_entrance",
+                            "entrance": list(mouth), "attempt": self._frame_tunnel_tries})
 
     def _note_portal(self, action, ok: bool, delta: dict, res=None) -> None:
         """Remember that the end portal stands active (the stronghold goal), and how far the

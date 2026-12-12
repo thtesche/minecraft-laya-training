@@ -94,6 +94,15 @@ class LedgerBootstrapTest(unittest.IsolatedAsyncioTestCase):
         self.by_sql[perception.BEARING_SQL] = [["stronghold", "pending", None]]
         self.assertFalse((await progress.bootstrap_progress(_Mcp(self.by_sql))).stronghold_estimated)
 
+    async def test_the_tunnel_recorded_entrance_is_a_fact(self) -> None:
+        # run317: the digs died on the shore column and the fallback navigated at the seabed cell
+        # under the frame. The dry shore the tunnel *did* record - its `stronghold_landmarks` row -
+        # is the walk's only address near a deep frame once the tries are spent, and a restart has
+        # to find it again.
+        self.by_sql[perception.STRONGHOLD_MOUTH_SQL] = [['{"x": -312, "y": 68, "z": -1720}']]
+        facts = await progress.bootstrap_progress(_Mcp(self.by_sql))
+        self.assertEqual(facts.stronghold_entrance, (-312, 68, -1720))
+
     async def test_a_lit_gate_chunk_also_proves_the_frame(self) -> None:
         by_sql = {
             perception.GATE_CHUNK_SQL: [["overworld", -5, 1]],
