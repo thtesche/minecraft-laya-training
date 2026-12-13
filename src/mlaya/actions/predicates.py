@@ -2860,12 +2860,12 @@ def _end_kit_ready(gs: GameState) -> bool:
     predicate the phase and the entry gate share, so the window never offers a re-gear step the
     gate would not have waited for.
 
-    The five slots the End fight actually uses (plan prepare_end_dragon, Kit-Ziel): the four diamond
-    pieces worn and none of them below `LOW_DURABILITY`, a diamond sword to hand that is not about to
-    snap - or a spare in the pack if it is, `END_SWORD_SPARE` - at least one bow, and the 128-arrow
-    reserve. It never gates on a pickaxe or a shield: the fight uses neither, so requiring them would
-    hold the window open on gear the crossing does not need. The dimension check stays in
-    `_phase_key`; this is the kit test, not the window.
+    The slots the End fight actually uses (plan prepare_end_dragon, Kit-Ziel): the four diamond
+    pieces worn and none of them below `END_ARMOR_FLOOR` without a spare to recraft, a diamond
+    sword to hand with `END_SWORD_SPARE` riding in the pack while the diamonds for a second one are
+    banked, at least one bow, and the 128-arrow reserve. It never gates on a pickaxe or a shield:
+    the fight uses neither, so requiring them would hold the window open on gear the crossing does
+    not need. The dimension check stays in `_phase_key`; this is the kit test, not the window.
 
     The arrow reserve is a gate only where it can still be built. `_end_supplies_ready` is the
     escape hatch the crossing already uses: at the stronghold the flint-stick-feather chain needs
@@ -2885,6 +2885,15 @@ def _end_kit_ready(gs: GameState) -> bool:
         return False
     if _armor_worn_out(gs):
         return False
+    # Spares ride with the kit while the diamonds to craft them are still banked (plan Kit-Ziel):
+    # a sword that snaps on the island stays snapped, and the craft only binds while the diamonds
+    # last - once they are spent the requirement drops out with the offer instead of holding the
+    # window on nothing.
+    if (inv.get("diamond", 0) >= 2
+            and int(inv.get("diamond_sword", 0)) < END_SWORD_SPARE):
+        return False
+    if _end_armour_to_replace(gs):
+        return False
     if not (_has(inv, "diamond_sword") or str(gs.tools.get("sword", "")).lower() == "diamond"):
         return False
     # A sword at the end of its durability is survivable only with a spare: the island has no wood
@@ -2900,6 +2909,32 @@ def _end_kit_ready(gs: GameState) -> bool:
                                        or _camp_skeleton_wanted(gs)):
         return False
     return True
+
+
+def _end_armour_to_replace(gs: GameState) -> list[str]:
+    """Worn diamond armour slots below the End durability floor, with a spare to craft.
+
+    The survival floor (`LOW_DURABILITY`) is too late for the dragon fight, and the island (and the
+    stronghold) hold no anvil, so there is no repair path (user call): a piece under `END_ARMOR_FLOOR`
+    is recrafted, demanded only while the diamonds for it are still banked and no spare already rides
+    in the pack. Once the diamonds run out the slot drops out rather than holding the window on a
+    craft that cannot bind - the same unreachable-material rule the rest of the kit follows.
+    """
+    inv = gs.inventory
+    table = _has(inv, "crafting_table")
+    out: list[str] = []
+    for slot, cost in DIAMOND_ARMOR:
+        if not _worn(gs, f"diamond_{slot}") or int(inv.get(f"diamond_{slot}", 0)) >= 1:
+            continue                      # bare slot or a spare already carried
+        meta = gs.armor.get(slot) or {}
+        left, mx = meta.get("left"), meta.get("max")
+        if not (isinstance(left, (int, float)) and isinstance(mx, (int, float)) and mx > 0):
+            continue                      # no durability read: taken at face value
+        if left / mx >= END_ARMOR_FLOOR:
+            continue
+        if table and inv.get("diamond", 0) >= cost:
+            out.append(slot)
+    return out
 
 
 def _end_regear_steps(gs: GameState) -> list[str]:
@@ -2924,6 +2959,10 @@ def _end_regear_steps(gs: GameState) -> list[str]:
         out.append("craft_diamond_sword")
     if _end_bows_wanted(gs) > 0 and table and inv.get("string", 0) >= BOW_STRING and sticks:
         out.append("craft_bow")
+    # Armour replacements: a worn piece below the End floor, no spare carried and the diamonds for
+    # a new one banked - `craft_diamond_<slot>` binds on exactly those three.
+    for slot in _end_armour_to_replace(gs):
+        out.append(f"craft_diamond_{slot}")
     if (_end_arrows_wanted(gs) > 0 and _bows_held(gs) > 0 and table and sticks
             and _has(inv, FLINT_ITEM) and _has(inv, FEATHER_ITEM)):
         out.append("craft_arrows")

@@ -772,6 +772,11 @@ END_SWORD_SPARE = 1
 # not a second fight. The gate reads the same `gs.health`/`gs.food` the fight candidates read.
 END_DESCENT_HEALTH = 20.0
 END_DESCENT_HUNGER = 20.0
+# A worn diamond armour piece below this fraction is recrafted before the crossing. The survival
+# floor (`LOW_DURABILITY`, 15%) is too late for a fight with no anvil on the island - and none at
+# the stronghold either, so there is no repair path (user call): the craft is the only replacement,
+# demanded only while the diamonds for it are still banked.
+END_ARMOR_FLOOR = 0.5
 # --- The End fight itself (docs: the Phase 5 plan; the server owns the combat) ---
 # The exit fountain the End island generates at the world origin. On arrival the bot stands on an
 # obsidian platform offset from it, and nothing of the fight loads until the body is near the

@@ -68,7 +68,7 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                            _end_stone_short, CARVED_PUMPKIN, END_STONE, END_STONE_RESERVE,
                            END_HEALTH_FLOOR, END_FOUNTAIN_CELL, BUCKET_IRON,
                            _end_kit_ready, _end_regear_steps, _end_descent_ready,
-                           END_SWORD_SPARE, END_ARROWS,
+                           END_SWORD_SPARE, END_ARROWS, DIAMOND_ARMOR_COST, END_ARMOR_FLOOR,
                            FLINT_ITEM, FEATHER_ITEM, LOW_DURABILITY,
                            STEW_ITEM, STEW_BATCH, BOWL_ITEM,
                            MUSHROOM_CAP, MUSHROOM_BATCH, MUSHROOM_SEED,
@@ -9680,6 +9680,38 @@ class EndFightTest(unittest.TestCase):
         g = self._entry(bow=1)
         g.health = 6.0
         g.food = 4.0
+        self.assertIn("enter_the_end", end_candidates(g))
+
+    # --- kit completeness: spares while the diamonds last (plan Kit-Ziel) ---
+
+    def test_a_spare_sword_rides_while_the_diamonds_last(self) -> None:
+        g = self._entry(bow=1, diamond=2, oak_log=1)
+        self.assertFalse(_end_kit_ready(g))
+        steps = _end_regear_steps(g)
+        self.assertIn("craft_diamond_sword", steps)
+        self.assertIsNotNone(resolve("craft_diamond_sword", g))
+        g.inventory["diamond_sword"] = END_SWORD_SPARE
+        self.assertTrue(_end_kit_ready(g))           # the spare is in the pack: the window closes
+
+    def test_worn_armour_below_the_end_floor_is_recrafted(self) -> None:
+        # 40% is past the survival floor but under `END_ARMOR_FLOOR`: with no anvil on the island
+        # (or at the stronghold) the craft is the only replacement, and it rides ahead of the crossing.
+        g = self._entry(bow=1, diamond=DIAMOND_ARMOR_COST["chestplate"])
+        g.armor["chestplate"] = {"item": "diamond_chestplate", "left": 40, "max": 100}
+        self.assertFalse(_end_kit_ready(g))
+        steps = _end_regear_steps(g)
+        self.assertIn("craft_diamond_chestplate", steps)
+        self.assertIsNotNone(resolve("craft_diamond_chestplate", g))
+        self.assertNotIn("enter_the_end", end_candidates(g))
+        g.inventory["diamond_chestplate"] = 1        # the spare is in the pack: the slot is covered
+        g.inventory["diamond"] = 0                   # and the last diamond spent on it: nothing else binds
+        self.assertTrue(_end_kit_ready(g))
+
+    def test_the_armour_floor_drops_out_when_the_diamonds_are_spent(self) -> None:
+        # No diamonds banked: no craft can bind, so the window never holds the crossing on it.
+        g = self._entry(bow=1)
+        g.armor["chestplate"] = {"item": "diamond_chestplate", "left": 10, "max": 100}
+        self.assertNotIn("craft_diamond_chestplate", _end_regear_steps(g))
         self.assertIn("enter_the_end", end_candidates(g))
 
     def test_position_end_navigates_to_the_fountain(self) -> None:
