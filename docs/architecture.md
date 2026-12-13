@@ -435,6 +435,9 @@ a **food acquisition** that fits "actually survive".
     dig down, and by hand the bot loses the race against the despawn (live, run12:
     hand-dug from the surface to a death ~60 blocks deeper, lost, afterwards endless loop
     on `get_wood`). Until the pickaxe is crafted, the normal chain (wood → pickaxe) runs first.
+    The naked-night refusal (`_defenceless_at_night`) lifts for a **fresh death inside the scan
+    reach** (`RECOVER_SCAN_M = 64` m, run320): the scan reads the ground the drop lies on, so
+    the existing danger gates still filter the walk; beyond it the night hold keeps refusing.
     After every death and every dimension change the graph re-arms the policy (`_rearm_policy`).
     **Write-off (run14, live):** The server answers `[NO_MATCHING_ITEMS]` when it reaches the
     death site and its 16 m scan finds nothing more (the drops are despawned/burned)
@@ -817,7 +820,9 @@ Four lessons from the runs behind them:
 `wait` itself is no longer a stall: it navigates to the anchor the bot already stands on and
 settled in about a second, so run86 — its gate lit by day — spent ~300 of 600 iterations waiting
 for one night. A successful `wait` now holds `[loop] wait_hold_s` (default 30 s,
-`Agent._hold_wait`, `834f5b0`), which makes a ten-minute day some twenty decisions. The night
+`Agent._hold_wait`, `834f5b0`), which makes a ten-minute day some twenty decisions. The hold is
+never on a burning cell: with lava within `HAZARD_RADIUS` of the feet it steps onto the nearest
+dry ground clear of it instead (run320, `_hazard_at_feet`/`_safe_step`). The night
 itself is no longer waited for: `place_bed` lays the gate bed by day as well (see **Homebase**
 under the next milestones).
 
@@ -1012,10 +1017,15 @@ no tool and no armour, most on walks the loop chose. Four fixes:
   and then each other side in turn.
 - **Naked at night.** With no weapon and nothing worn, at night, `recover_drops` is not offered
   and `_recovery_steps` offers nothing, so the tick defers to the survival policy until the mobs
-  burn at sunrise (`_defenceless_at_night`). The ordinary offer follows the same rule
+  burn at sunrise (`_defenceless_at_night`) — except for a fresh death inside the scan reach
+  (`RECOVER_SCAN_M = 64` m, run320): the ground around the drop is read, so the danger gates
+  filter the walk and the gear is offered as usual. The ordinary offer follows the same rule
   (`DEFENCELESS_WALK_LABELS`): `explore` and `get_wood` are withheld, and an otherwise empty
   offer is `wait` rather than the fallback `explore` — holding **where it stands** (`resolve`
-  anchors on the bot's own cell, not the base), since the walk home is the same long walk. run95
+  anchors on the bot's own cell, not the base), since the walk home is the same long walk —
+  unless lava sits within `HAZARD_RADIUS = 3` blocks of the feet, where the hold becomes a step
+  onto the nearest dry ground clear of it (`_hazard_at_feet`/`_safe_step`, run320 it53-54: the
+  hold burned 17 HP one block from a lava pool). run95
   it274 was 20 health and full hunger with no gear, and the night's `explore` walked into a
   spider and a skeleton at 10–16 m.
 

@@ -12297,8 +12297,20 @@ class DefencelessAtNightTest(unittest.TestCase):
                   last_death_age_s=20.0, dimension="overworld", death_dim="overworld", **kw)
 
     def test_no_walk_back_for_the_gear_at_night(self) -> None:
-        self.assertIsNone(resolve("recover_drops", self._death(phase="night")))
-        self.assertNotIn("recover_drops", candidates(self._death(phase="night")))
+        # The night gate holds for a death beyond the scan reach: ground the danger gates have
+        # not seen is walked blind. A fresh death *inside* the scan is the exception below.
+        far = gs(pos=(182.5, 72.0, 179.5), death_pos=(182.5 + 200.0, 72.0, 179.5),
+                 last_death_age_s=20.0, dimension="overworld", death_dim="overworld",
+                 phase="night")
+        self.assertIsNone(resolve("recover_drops", far))
+        self.assertNotIn("recover_drops", candidates(far))
+
+    def test_a_fresh_death_in_scan_range_lifts_the_night_gate(self) -> None:
+        # run320: the naked night hold refused the gear ~15 m away at a fresh death, so the
+        # whole pack sat one short walk off while the body waited for sunrise. Inside the scan
+        # reach the drop is ground the danger gates have read; the walk is offered as usual.
+        self.assertIsNotNone(resolve("recover_drops", self._death(phase="night")))
+        self.assertIn("recover_drops", candidates(self._death(phase="night")))
 
     def test_by_day_the_walk_is_offered_again(self) -> None:
         self.assertIsNotNone(resolve("recover_drops", self._death(phase="day")))
@@ -12385,6 +12397,62 @@ class DefencelessAtNightTest(unittest.TestCase):
         a = resolve("craft_table", g)
         self.assertEqual(a.tool, "craft_item")
         self.assertEqual(a.args["items"][0]["item_name"], "crafting_table")
+
+
+class WaitOffHazardTest(unittest.TestCase):
+    """`wait` never holds the body on a cell lava (or fire) is standing next to.
+
+    run320: the night/idle fallback answered `wait` on a cell with lava within a few blocks,
+    and the in-place hold navigated to the bot's own cell - a step from the burn. The hold
+    becomes a step onto the nearest dry ground clear of the lava instead (the `escape_water`
+    pattern applied to the fallback).
+    """
+
+    LAVA = BlockHit("lava", "lava", 183, 72, 180, 1.4, level=0)
+    SAFE = BlockHit("grass_block", "grass_block", 186, 72, 179, 3.6, above="air")
+
+    def _lava_cell(self, **kw) -> GameState:
+        return gs(pos=(182.5, 72.0, 179.5), phase="day", dimension="overworld",
+                  resources={"lava": [self.LAVA], "grass_block": [self.SAFE]}, **kw)
+
+    def test_wait_on_a_lava_cell_walks_to_dry_ground(self) -> None:
+        a = resolve("wait", self._lava_cell())
+        self.assertIsNotNone(a)
+        self.assertEqual(a.tool, "navigate")
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (186, 73, 179))
+
+    def test_the_offered_wait_becomes_the_step(self) -> None:
+        # The fallback offer keeps its label; the resolution is the step off the hazard.
+        g = self._lava_cell()
+        g.phase = "night"
+        g.health = 20
+        g.food = 20
+        self.assertEqual(candidates(g), ["wait"])
+        a = resolve("wait", g)
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (186, 73, 179))
+
+    def test_a_cell_already_in_lava_is_a_hazard(self) -> None:
+        g = self._lava_cell()
+        g.resources = {}
+        g.in_lava = True
+        a = resolve("wait", g)
+        self.assertIsNotNone(a)
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (182, 72, 179))
+
+    def test_without_dry_ground_the_hold_still_holds(self) -> None:
+        # No safe cell in reach: standing still beats returning None (the stall the old code
+        # avoided) - the body is no worse off where it is than mid-refusal.
+        g = self._lava_cell()
+        g.resources = {"lava": [self.LAVA]}
+        a = resolve("wait", g)
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (182, 72, 179))
+
+    def test_a_clear_cell_still_holds(self) -> None:
+        # Lava well out of reach: the ordinary hold is untouched.
+        g = gs(pos=(182.5, 72.0, 179.5), phase="day", dimension="overworld",
+               resources={"lava": [BlockHit("lava", "lava", 190, 72, 180, 8.0, level=0)]})
+        a = resolve("wait", g)
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (182, 72, 179))
 
 
 class DigOutTest(unittest.TestCase):

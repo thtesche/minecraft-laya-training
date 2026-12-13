@@ -2566,6 +2566,16 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
                        "allow_equipped": True},
                       "drop low-value blocks so the full pack has room again")
     if label == "wait":
+        # Standing still on a lava shore is burning (run320): with lava within `HAZARD_RADIUS`
+        # of the feet the hold becomes a step onto the nearest dry ground clear of it, the
+        # `escape_water` pattern aimed at the fallback. With no dry cell in reach the ordinary
+        # hold below still holds - standing beats resolving to None.
+        if _hazard_at_feet(gs):
+            safe = _safe_step(gs)
+            if safe is not None:
+                return Action(label, "navigate",
+                              {"x": safe[0], "y": safe[1], "z": safe[2], "range": 1},
+                              "step off the lava's reach onto the nearest dry ground")
         # Hold at the base: navigate to the anchor, which is at most a step away, so the tick
         # settles at once and the bot does not wander off while daylight burns.
         if gs.base is not None and _nether_idle(gs):

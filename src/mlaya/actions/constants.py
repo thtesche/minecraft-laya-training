@@ -4,7 +4,8 @@ import math
 from dataclasses import dataclass
 
 from ..perception import (AIR_NAMES, EAT_HUNGER, INVENTORY_NEAR_FULL, INVENTORY_SLOTS,
-                          PORTAL_BLOCK, REGEN_HUNGER, GameState, _in_nether_dimension,
+                          PORTAL_BLOCK, REGEN_HUNGER, RESCUE_GROUND_NAMES, GameState,
+                          _in_nether_dimension,
                           frame_obsidian_cells, frame_wanted_blocks, portal_interior)
 from ..targets import (EXPLORE_FRONTIER_CHUNKS, EXPLORE_MIN_M, base_target,
                        frontier_heading, nearest_ground)
@@ -66,7 +67,7 @@ CRITERIA: dict[str, str] = {
     "collect_drops": "pick up items a mob dropped nearby, prioritising arrows and string for the End reserve; also sweeps older drops that are still loaded",
     "recover_drops": "walk back to the last death site and recover the gear dropped there",
     "explore": "walk to new terrain to find missing resources; the last fallback",
-    "wait": "hold position at the home base; nothing productive is left in the lull before the expedition",
+    "wait": "hold position at the home base; nothing productive is left in the lull before the expedition; on a cell lava is next to, step onto the nearest dry ground instead",
     "make_room": "dig the block a placement was refused at, or a small pocket, so a carried workstation or bed fits",
     "dig_out": "dig a short tunnel out of the pocket the bot is shut in, so it can walk anywhere again",
     # Home base: one surface anchor the bed, the portal and the chests all stand at.
@@ -1074,6 +1075,15 @@ MINING_HEADROOM = 80
 # despawn, the range one long trek out. Live, a 230 m death was written off as a total loss.
 RECOVER_WINDOW_S = 300.0
 RECOVER_RANGE = 320.0
+# A fresh death inside the scan reach lifts `_can_recover`'s naked-night gate (run320): the
+# scan reads the ground the drop lies on, so the danger gates have seen what walks there. The
+# radius is the resource scan's own (`perception.RESOURCE_RADIUS`); a death beyond it is
+# walked blind and the night hold keeps refusing it.
+RECOVER_SCAN_M = 64.0
+# Lava (or fire) within this many blocks of the feet makes standing still burning: the `wait`
+# fallback steps onto dry ground clear of it instead of holding (run320 it53-54: the night hold
+# sat one block from a lava pool at (-271,-39,-1819) and burned there for 17 HP).
+HAZARD_RADIUS = 3.0
 # A death this far below the bot has to be dug down to. By hand that is several times slower than
 # with a pickaxe, so the dropped stack can despawn while the bot digs toward it (live, run12: the
 # bot respawned on the surface, hand-dug toward a death ~60 blocks down, lost the race and then

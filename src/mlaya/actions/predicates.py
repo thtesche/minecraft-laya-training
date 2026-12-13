@@ -5443,6 +5443,57 @@ def _cell(pos: tuple[float, float, float]) -> tuple[int, int, int]:
     return (int(math.floor(pos[0])), int(math.floor(pos[1])), int(math.floor(pos[2])))
 
 
+def _hazard_at_feet(gs: GameState) -> bool:
+    """Lava (or fire) within `HAZARD_RADIUS` of the bot, or the bot is standing in it.
+
+    run320: the `wait` fallback held a naked night body on a cell one step from a lava pool.
+    The scan lists no fire, so lava hits are what the check reads; `in_lava` catches the bot
+    itself already burning.
+    """
+    if gs.pos is None:
+        return False
+    if gs.in_lava:
+        return True
+    fx, fy, fz = _cell(gs.pos)
+    for name in ("lava", "fire", "soul_fire"):
+        for h in gs.resources.get(name) or []:
+            if (h.x - fx) ** 2 + (h.y - fy) ** 2 + (h.z - fz) ** 2 <= HAZARD_RADIUS ** 2:
+                return True
+    return False
+
+
+def _safe_step(gs: GameState) -> tuple[int, int, int] | None:
+    """The nearest dry standable cell clear of the lava, however far the scan holds it.
+
+    The `escape_water` pattern aimed at the `wait` fallback: the pool is the same ground the
+    rescue pulls onto (roofed cells count - a cave ledge beside lava is still dry), and the
+    cell itself must sit outside every lava hit's `HAZARD_RADIUS`. run320 it53-54 had no dry
+    cell within a step of the feet, so the leash is the scan's own radius, not a short one:
+    the nearest dry cell the scan lists wins, however far it sits. The returned cell is the
+    footing above the hit.
+    """
+    if gs.pos is None:
+        return None
+    lava = [h.pos for h in (gs.resources.get("lava") or [])]
+    pool = gs.rescue_ground or gs.resources
+    best: tuple[int, int, int] | None = None
+    best_d: float | None = None
+    for query in (*RESCUE_GROUND_NAMES, "stone"):
+        for h in pool.get(query) or []:
+            if not h.rescue_standable:
+                continue
+            dx, dy, dz = h.x - gs.pos[0], h.y - gs.pos[1], h.z - gs.pos[2]
+            d = (dx * dx + dy * dy + dz * dz) ** 0.5
+            if d < 1.0:
+                continue
+            if any((h.x - lx) ** 2 + (h.y - ly) ** 2 + (h.z - lz) ** 2 <= HAZARD_RADIUS ** 2
+                   for lx, ly, lz in lava):
+                continue
+            if best_d is None or d < best_d:
+                best, best_d = (h.x, h.y + 1, h.z), d
+    return best
+
+
 def _can_recover(gs: GameState) -> bool:
     """A fresh death close by: the dropped gear is still loaded and worth a walk back."""
     if gs.death_pos is None or gs.last_death_age_s is None or gs.pos is None:
@@ -5465,8 +5516,12 @@ def _can_recover(gs: GameState) -> bool:
     # finish an expedition twice.
     if _in_nether(gs) or _in_nether_dimension(gs.death_dim):
         return False
-    # The mob that dropped the bot is still standing over the gear in the dark.
-    if _defenceless_at_night(gs):
+    # The mob that dropped the bot is still standing over the gear in the dark. A fresh death
+    # inside the scan reach is the exception (run320): the gate refused the gear 15 m away at
+    # the death that had just dropped it, and the pack sat one short walk off while the body
+    # waited for sunrise. Inside the scan the ground around the drop is read, so the existing
+    # danger gates still filter what the walk passes; beyond it the night hold stands.
+    if (_defenceless_at_night(gs) and _dist(gs.pos, gs.death_pos) > RECOVER_SCAN_M):
         return False
     if _dist(gs.pos, gs.death_pos) > RECOVER_RANGE:
         return False
