@@ -9577,6 +9577,30 @@ class EndFightTest(unittest.TestCase):
         g.stuck_labels = frozenset({"drop_junk"})
         self.assertNotIn("drop_junk", end_candidates(g))
 
+    def test_the_end_shed_names_the_run319_junk_and_only_it(self) -> None:
+        # The run319 pack itself: furnace, iron bars, stairs, mossy bricks, azalea, rod, the gold
+        # helmet over worn diamond armour, sticks, wool and logs - none of them on `JUNK_ITEMS`,
+        # so `_droppable` alone named a sliver and the toss could not free the pack. The offer and
+        # the resolve name the same `_end_junk` list; stew material and meals never go.
+        from mlaya.actions import _end_junk
+        g = self._flying(self._end(
+            brown_mushroom=64, red_mushroom=64, bowl=4, cooked_mutton=15, rotten_flesh=31,
+            furnace=1, iron_bars=1, stone_brick_stairs=2, mossy_stone_bricks=1,
+            flowering_azalea=1, fishing_rod=1, golden_helmet=1, stick=1,
+            acacia_log=6, black_wool=1, white_wool=3))
+        g.slots_used = INVENTORY_SLOTS
+        self.assertEqual(end_candidates(g)[0], "drop_junk")
+        names = {it["item_name"] for it in resolve("drop_junk", g).args["items"]}
+        self.assertIn("furnace", names)
+        self.assertIn("golden_helmet", names)         # diamond armour worn: the piglin piece sheds
+        self.assertIn("acacia_log", names)
+        self.assertIn("black_wool", names)
+        self.assertFalse(names & {"brown_mushroom", "red_mushroom", "bowl",
+                                  "cooked_mutton", "rotten_flesh"})
+        # Without the diamond set on the body the gold helmet is the Nether's keep, not clutter.
+        g.armor = {}
+        self.assertNotIn("golden_helmet", _end_junk(g, g.inventory))
+
     def test_a_flying_dragon_is_answered_with_the_bow(self) -> None:
         g = self._flying(self._end())
         cands = end_candidates(g)

@@ -18,6 +18,25 @@ END_LABELS = frozenset({
     "destroy_crystal", "shoot_dragon", "prepare_perch", "attack_perch",
 })
 
+# The clutter the full End pack sheds ahead of any gathering (run319's end stall): the stronghold
+# rooms and the expedition's leftovers the fight never spends. Named because `JUNK_ITEMS` never saw
+# them - a full pack of these answered `[INVENTORY_FULL]` on every dig while the loop escalated.
+# The protected half is a rule, not a list: mushrooms, bowls and everything edible/healable are
+# never junk (mushroom + bowl = stew, and the meal is the fight's only buffer).
+END_JUNK_ITEMS = frozenset({
+    "furnace", "iron_bars", "mossy_stone_bricks", "flowering_azalea", "azalea",
+    FISH_ROD_ITEM, "stick",
+})
+
+# Families that are End clutter wherever the colour stands: wool once the bed is laid, logs the
+# island never burns, stairs the crystal staircase does not use. The gold helmet joins only while
+# diamond armour is worn (`_end_junk`), the Nether-neutral piece otherwise.
+END_JUNK_SUFFIXES = ("_wool", "_log", "_stairs")
+
+# The pack is full enough that every gather the fight offers is refused: two free slots at most
+# (the same floor the general relief reads, one stack of end stone still needs a slot to land in).
+END_PACK_FREE_SLOTS = 2
+
 
 def end_complete(gs: GameState) -> bool:
     """The Phase 5 goal: the dragon is dead.
@@ -152,6 +171,30 @@ def _end_entry_candidates(gs: GameState) -> list[str]:
     return out
 
 
+def _end_pack_full(gs: GameState) -> bool:
+    """Two free slots or fewer: every gather the fight offers is an `[INVENTORY_FULL]` refusal."""
+    return gs.slots_used >= INVENTORY_SLOTS - END_PACK_FREE_SLOTS
+
+
+def _end_junk(gs: GameState, inv: dict[str, int]) -> list[str]:
+    """The End-pack clutter this tick may throw: the named list, the families, the gold helmet.
+
+    The offer and the resolve name this list through the one function, so an End `drop_junk` never
+    goes out empty and an offer never turns into a failed tick. The rule the run319 pack set:
+    mushrooms, bowls and everything edible or healable are never junk (stew ingredients, and the
+    meal is the fight's only buffer), while the gold helmet sheds only while diamond armour is
+    worn - the Nether-neutral piece `_GEAR_KEEP` guards everywhere else.
+    """
+    keep = set(EDIBLE) | {BOWL_ITEM, "red_mushroom", "brown_mushroom"}
+    out = [n for n in inv
+           if inv.get(n, 0) > 0 and n not in keep
+           and (n in END_JUNK_ITEMS or n == "logs" or n.endswith(END_JUNK_SUFFIXES))]
+    if (_has(inv, GOLD_HELMET_ITEM)
+            and any(_worn(gs, f"diamond_{slot}") for slot, _ in DIAMOND_ARMOR)):
+        out.append(GOLD_HELMET_ITEM)
+    return out
+
+
 def _end_combat_candidates(gs: GameState) -> list[str]:
     """The fight itself, in the End: heal, recover a death's drops, crystals first, then the dragon."""
     inv = gs.inventory
@@ -167,12 +210,13 @@ def _end_combat_candidates(gs: GameState) -> list[str]:
     # A near-full pack sheds before any gathering (run319: 36/36 of mushrooms, bowls and junk -
     # `gather_end_stone` and every collect answered [INVENTORY_FULL] while the loop escalated
     # `destroy_crystal` onto the gather step thirty-seven times, the observer naming `drop_junk`
-    # every time and the offer list never carrying it). `_droppable` names exactly what
-    # `resolve("drop_junk")` will throw - named junk, spare gear, pack clutter, crossed hoard caps
-    # - so the shed is never an offer that turns into a failed tick, and mushrooms, bowls and
-    # anything edible are junk nowhere in the chain (Mushroom Stew stays food). The stuck guard
-    # keeps a ground that refuses the toss from owning the run, the same shape the Nether wave uses.
-    if (gs.slots_used >= INVENTORY_SLOTS - 2 and _droppable(gs, inv)
+    # every time and the offer list never carrying it). The shed names exactly what
+    # `resolve("drop_junk")` will throw - `_droppable`'s four lists, plus `_end_junk` for the End's
+    # own clutter (`JUNK_ITEMS` never saw run319's furnace, iron bars, stairs, wool, logs, sticks
+    # and rod) - so mushrooms, bowls and anything edible are junk nowhere in the chain (Mushroom
+    # Stew stays food). The stuck guard keeps a ground that refuses the toss from owning the run,
+    # the same shape the Nether wave uses.
+    if (_end_pack_full(gs) and (_droppable(gs, inv) or _end_junk(gs, inv))
             and "drop_junk" not in gs.stuck_labels):
         out.append("drop_junk")
     if _crystals_loaded(gs):

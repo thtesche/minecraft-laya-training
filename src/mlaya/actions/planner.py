@@ -2529,7 +2529,14 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
         # The march list and the family list can name the same block (a sapling is both), and a
         # repeated name in one call is a `[NOT_CARRIED]` on the second entry.
         names: list[str] = []
-        for n in _junk_carried(inv) + _march_shed(gs) + _spare_gear(gs, inv) + _pack_clutter(gs, inv):
+        shed = (_junk_carried(inv) + _march_shed(gs) + _spare_gear(gs, inv)
+                + _pack_clutter(gs, inv))
+        # In the End the shed also names the fight's own clutter (`_end_junk`): the stronghold and
+        # expedition leftovers `JUNK_ITEMS` never saw - run319 crossed the portal 36/36 full of
+        # them, and the offer the End candidates make is exactly this list plus the four above.
+        if _in_end(gs):
+            shed += _end_junk(gs, inv)
+        for n in shed:
             if n not in names:
                 names.append(n)
         items = [{"item_name": n} for n in names]

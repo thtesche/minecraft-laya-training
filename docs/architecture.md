@@ -1680,8 +1680,11 @@ which tool the moment allows.
   dimension), then — with the pack at or above `INVENTORY_SLOTS - 2` used slots — `drop_junk`
   ahead of any gathering (run319's end stall: 36/36 of mushrooms, bowls and junk, `gather_end_stone`
   answering `[INVENTORY_FULL]` while the loop escalated `destroy_crystal` onto the gather step;
-  `_droppable` names exactly what the resolve throws, so mushrooms, bowls and anything edible never
-  go, and the stuck guard keeps a refused ground off the list), then `gather_end_stone` while the
+  the offer and the resolve name the same lists — `_droppable` plus `_end_junk` for the End's own
+  clutter (`JUNK_ITEMS` never saw run319's furnace, iron bars, stairs, mossy bricks, azalea, rod,
+  sticks, wool and logs, and the gold helmet sheds only over worn diamond armour) — so mushrooms,
+  bowls and anything edible/healable never go (mushroom + bowl = stew), and the stuck guard keeps a
+  refused ground off the list), then `gather_end_stone` while the
   reserve is short and `destroy_crystal` while any crystal is loaded. The crystals heal the dragon,
   so they fall first, and the server's melee
   staircase to a caged one draws on `END_STONE_RESERVE = 64`. With the towers cleared, a perched
@@ -1704,13 +1707,13 @@ which tool the moment allows.
   respawn pin is read from the `_slept_at_stronghold` latch rather than a live bed scan (which is
   False the moment the body is in the End), and `_stronghold_phase` stays open until
   `dragon_slain`, so the bed machinery cannot re-fire on a death-respawn down there.
-- **Not yet walked live.** No run has entered the End: no decisions log holds a tick with
-  `dimension: the_end`. run213 lit the gate (it265) and crossed (it266), but the death at it278
-  cost the igniter and the remaining 322 ticks stayed in the Overworld. The earlier endgame runs
-  got further in pieces — 179–186 filled the frame (and run186 laid and slept in the frame bed,
-  the phase's own partial walk), run208 activated the portal at it118 — but none closed the whole
-  chain from an empty world. Phase 5 therefore rests on `EndFightTest` (`tests/test_actions.py`)
-  and `EndLatchTest` (`tests/test_graph.py`), and the corpus has no End rows to train on. The
+- **Walked once, and it stalled on the pack.** run319 (2026-12-13) entered the End at it29 with
+  0 arrows (the stronghold pack carried no flint and no feather, so the reserve chain could not run
+  there and the run280 override carried the crossing) and 36/36 slots of stronghold clutter: the
+  fight escalated `destroy_crystal` onto `gather_end_stone` for 37 ticks until the shed above was
+  written. The earlier endgame runs got further in pieces — 179–186 filled the frame (and run186
+  laid and slept in the frame bed), run208 activated the portal at it118, run213 lit the gate
+  (it265) and crossed (it266) but never reached the island. The
   return path — egg, exit portal, homecoming — is deliberately deferred and is not part of the
   goal.
 
