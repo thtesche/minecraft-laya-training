@@ -1268,13 +1268,20 @@ def _bed_pocket_cell(gs: GameState) -> tuple[int, int, int] | None:
     from a nest sitting on the frame ring, past the eight-block box, and still a short walk from
     the portal the respawn has to be within. The navigate digs it - the frame room is closed rock,
     so no scan can call the pocket standable before it is cut.
+
+    With no hostile recorded the anchor is the body itself: an empty `hostile_cells` is an
+    *unknown* nest (the scan may simply not have loaded the cage yet, run320), not a clear one, so
+    the pocket digs away from where the bot stands instead of trusting its cell.
     """
     if gs.stronghold_frame is None:
         return None
     fx, fy, fz = gs.stronghold_frame
-    if not gs.hostile_cells:
+    if gs.hostile_cells:
+        nest = min(gs.hostile_cells, key=lambda c: abs(c[0] - fx) + abs(c[2] - fz))
+    elif gs.pos is not None:
+        nest = (gs.pos[0], gs.pos[1], gs.pos[2])
+    else:
         return None
-    nest = min(gs.hostile_cells, key=lambda c: abs(c[0] - fx) + abs(c[2] - fz))
     dx, dz = fx - nest[0], fz - nest[2]
     if abs(dx) >= abs(dz):
         return (fx + (1 if dx >= 0 else -1) * STRONGHOLD_BED_POCKET, fy, fz)
@@ -1286,31 +1293,78 @@ def _at_bed(gs: GameState, cell: tuple[int, int, int]) -> bool:
     return gs.pos is not None and _click_gap(gs.pos, [cell]) <= BED_SLEEP_CLICK ** 2
 
 
+def _spawner_hits(gs: GameState) -> list:
+    """Every spawner block the scan lists, nearest first (the Overworld chain group reads them)."""
+    return list(gs.resources.get("spawner") or [])
+
+
+def _spawner_listed(gs: GameState) -> bool:
+    """Whether the scan lists a spawner block anywhere in reach: the cage a camp or a bed has to
+    keep clear of, read statically rather than waited for its population to load."""
+    return bool(_spawner_hits(gs))
+
+
+def _spawner_clear(gs: GameState, cell: tuple[int, int, int]) -> bool:
+    """Whether no listed spawner sits within `STRONGHOLD_SPAWNER_CLEAR` of a bed at `cell`.
+
+    The static complement to `_sleep_box_clear`: the box is measured from *loaded* hostiles, which
+    a cage that has not spawned yet (or whose mobs the scan dropped) never contributes.
+    """
+    cx, cy, cz = cell
+    return all((h.x - cx) ** 2 + (h.y - cy) ** 2 + (h.z - cz) ** 2
+               > STRONGHOLD_SPAWNER_CLEAR ** 2 for h in _spawner_hits(gs))
+
+
+def _bed_floor_cells(gs: GameState, fx: int, fy: int, fz: int) -> list[tuple[int, int, int]]:
+    """Standable floor cells the scans read within `STRONGHOLD_BED_NEAR` of the frame.
+
+    run320: the stance only ever offered the bot's own cell and four guessed ring cells, while the
+    stronghold's end-stone floor sat listed and unread. Ground whitelist only - the spawner and
+    ore keys in the same pool are not footing to lay a bed on.
+    """
+    cells: set[tuple[int, int, int]] = set()
+    for pool in (gs.resources, gs.rescue_ground):
+        for query in (*RESCUE_GROUND_NAMES, *STRONGHOLD_GROUND_NAMES):
+            for h in pool.get(query) or []:
+                if (abs(h.x - fx) <= STRONGHOLD_BED_NEAR
+                        and abs(h.z - fz) <= STRONGHOLD_BED_NEAR
+                        and abs(h.y - fy) <= 2):
+                    cells.add((h.x, h.y, h.z))
+    return sorted(cells)
+
+
 def _bed_stronghold_stance(gs: GameState) -> tuple[int, int, int] | None:
     """A clear cell beside the stronghold frame where a bed may be laid and slept in.
 
-    The bot's own cell is tried first (no walk needed), then the four orthogonal neighbours
-    of the frame - but only cells whose exclusion box is empty. A bed laid inside the nest's box
-    is a bed the server refuses the sleep at, and the run then spends its nights on it (run280).
-    When every cell beside the frame is in the box, the pocket dug away from the nest is the spot.
-    Returns None when nothing is known standable and no nest is recorded to dig away from.
+    Every scanned standable cell within `STRONGHOLD_BED_NEAR` of the frame is a candidate, plus
+    the bot's own cell only when the scan proves ground under it, filtered by the loaded-hostile
+    box *and* the static spawner radius, then ordered by frame distance with the far side of the
+    cage first. An empty `hostile_cells` with no spawner listed is an unknown nest, not a clear
+    one (run320): the pocket dug away from the body is preferred over the bot's own cell. When
+    every candidate is in a box, the pocket is the spot. Returns None when nothing is known
+    standable and no anchor exists to dig away from.
     """
     if gs.stronghold_frame is None or gs.pos is None:
         return None
     fx, fy, fz = gs.stronghold_frame
     cell = (math.floor(gs.pos[0]), math.floor(gs.pos[1]), math.floor(gs.pos[2]))
-    near = []
-    if (abs(cell[0] - fx) <= STRONGHOLD_BED_NEAR
-            and abs(cell[2] - fz) <= STRONGHOLD_BED_NEAR
-            and abs(cell[1] - fy) <= 2):
+    if not gs.hostile_cells and not _spawner_listed(gs):
+        pocket = _bed_pocket_cell(gs)
+        if pocket is not None:
+            return pocket
+    near = _bed_floor_cells(gs, fx, fy, fz)
+    if _standable_at(gs, cell):
         near.append(cell)
     for dx, dz in ((0, 1), (0, -1), (1, 0), (-1, 0)):
         cand = (fx + dx, fy, fz + dz)
-        if _standable_at(gs, cand):
+        if _standable_at(gs, cand) and cand not in near:
             near.append(cand)
-    clear = [c for c in near if _sleep_box_clear(gs, c)]
+    clear = [c for c in near if _sleep_box_clear(gs, c) and _spawner_clear(gs, c)]
     if clear:
-        return min(clear, key=lambda c: (c[0] - cell[0]) ** 2 + (c[2] - cell[2]) ** 2)
+        return min(clear, key=lambda c: ((c[0] - fx) ** 2 + (c[2] - fz) ** 2,
+                                         -max(((h.x - c[0]) ** 2 + (h.z - c[2]) ** 2
+                                               for h in _spawner_hits(gs)), default=0),
+                                         c))
     return _bed_pocket_cell(gs)
 
 
@@ -2967,10 +3021,12 @@ def _end_regear_steps(gs: GameState) -> list[str]:
             and _has(inv, FLINT_ITEM) and _has(inv, FEATHER_ITEM)):
         out.append("craft_arrows")
     # The renewable half of the reserve: a skeleton in hunt reach is a fight the resolve will bind,
-    # and a cluster is the spawner camp. Both gate on the loaded mobs themselves, never on a hope.
+    # and a cluster is the spawner camp. Both gate on the loaded mobs themselves, never on a hope -
+    # except the camp, which a *listed* spawner block also earns on its own (run320: the cage sat
+    # in the scan with no skeletons loaded yet and the camp never ran, the reserve stayed dry).
     if _end_arrows_wanted(gs) > 0 and _safe_skeleton_hunt(gs):
         out.append("hunt_skeleton")
-    if _camp_skeleton_wanted(gs):
+    if _camp_skeleton_wanted(gs) or (_end_arrows_wanted(gs) > 0 and _spawner_listed(gs)):
         out.append("camp_skeleton_spawner")
     return out
 

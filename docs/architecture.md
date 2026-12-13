@@ -1570,7 +1570,10 @@ reserve, none of them a gate on the Nether crossing.
   healthy (`SKELETON_HUNT_HEALTH = 16`), a shield is carried, and no more than a couple of
   hostiles crowd the spot; `camp_skeleton_spawner` treats three or more loaded skeletons inside
   `SKELETON_HUNT_RANGE = 24` as a spawner and camps it for `SKELETON_CAMP_OBSERVE_MS = 20000` while
-  the reserve is at least `SKELETON_CAMP_SHORT = 32` short. `collect_mob_drop` refuses an
+  the reserve is at least `SKELETON_CAMP_SHORT = 32` short. A **listed spawner block** earns the
+  camp on its own too (run320/run280): the Overworld chain scan reads `spawner`, so the re-gear
+  window beside the frame offers the camp while the cage is still idle instead of waiting for its
+  population to load. `collect_mob_drop` refuses an
   unshielded hostile quarry, so both carry `allow_without_shield: False`. `verify.progressed`
   accepts either only on an arrow gain, so a failed hunt does not read as progress.
 - **Where the work happens.** `_end_supply_steps` runs in the lull beside `_nether_prep_steps`,
@@ -1670,7 +1673,7 @@ which tool the moment allows.
   `END_ARMOR_FLOOR = 0.5` (no anvil at the stronghold, so there is no repair path — user call),
   the spare sword while the diamonds for it are banked, and — skeleton arrows are the reserve's
   main source, feathers only the fallback — `hunt_skeleton`/`camp_skeleton_spawner` while a
-  skeleton is loaded in hunt reach. Every step is offered only under its own resolver
+  skeleton is loaded in hunt reach, or a spawner block sits listed in the scan (run320). Every step is offered only under its own resolver
   preconditions, and the crossing is withheld only while one of them can still bind; the
   `collect_drops` cleanup reflex for arrows left on the ground rides ahead as a global reaction.
   `_end_kit_ready` is the predicate `_phase_key` uses to name that window

@@ -8964,8 +8964,10 @@ class StrongholdBedPhaseTest(unittest.TestCase):
 
     def test_place_bed_stronghold_resolves_without_a_nameerror(self) -> None:
         # `_at_cell` was undefined; the walk-to-the-spot branch now reads `_at_stance`. Standing
-        # off the stance, the step walks there first.
+        # off the stance, the step walks there first. A recorded hostile keeps the "unknown nest"
+        # pocket fallback out of the way so the scanned cell beside the frame is the stance.
         g = self._after_portal(pos=(100.0, 60.0, 230.0), white_bed=1)
+        g.hostile_cells = [(80, 60, 190)]
         g.resources["stone"] = [BlockHit("stone", "stone", 100, 60, 201, 5.0)]
         a = resolve("place_bed_stronghold", g)
         self.assertEqual(a.tool, "navigate")
@@ -8973,9 +8975,11 @@ class StrongholdBedPhaseTest(unittest.TestCase):
 
     def test_bed_stance_helper_resolves_without_a_nameerror(self) -> None:
         # `_bed_stronghold_stance` reads `STRONGHOLD_BED_NEAR`; the constant now lives in
-        # `constants`, where `predicates` can see it. Standing beside the frame, the bot's own
-        # cell is the stance.
+        # `constants`, where `predicates` can see it. Standing on scan-proven ground beside the
+        # frame, the bot's own cell is the stance.
         g = self._after_portal(white_bed=1)
+        g.hostile_cells = [(80, 60, 190)]
+        g.resources["stone"] = [BlockHit("stone", "stone", 101, 60, 200, 1.0)]
         self.assertEqual(_bed_stronghold_stance(g), (101, 60, 200))
 
     # --- the bed chain, offered in order ---
@@ -9042,6 +9046,8 @@ class StrongholdBedPhaseTest(unittest.TestCase):
 
     def test_a_carried_bed_is_laid_beside_the_frame(self) -> None:
         g = self._after_portal(white_bed=1)
+        g.hostile_cells = [(80, 60, 190)]
+        g.resources["stone"] = [BlockHit("stone", "stone", 101, 60, 200, 1.0)]
         self.assertFalse(_bed_at_stronghold(g))
         self.assertEqual(stronghold_candidates(g), ["place_bed_stronghold"])
         # Standing on the stance, the step is the sleep that lays the bed and sets the spawn.
@@ -9145,6 +9151,39 @@ class StrongholdBedPhaseTest(unittest.TestCase):
         a = resolve("move_bed_clear", g)
         self.assertEqual(a.tool, "collect_block")
         self.assertEqual(a.args["block_name"], "white_bed")
+
+    def test_a_listed_spawner_keeps_the_stance_out_of_its_reach(self) -> None:
+        # run320: the frame room's silverfish spawner stood listed in the scan and the stance still
+        # offered the bot's own cell, five blocks from the cage - the bed would be laid inside the
+        # nest's box the moment its population loaded. A spawner block within `STRONGHOLD_SPAWNER_
+        # CLEAR` disqualifies every candidate around it, statically, on top of the loaded-hostile
+        # box check; the far cell survives and wins.
+        g = self._after_portal(white_bed=1)
+        g.hostile_cells = []
+        g.resources["spawner"] = [BlockHit("spawner", "spawner", 100, 59, 217, 17.0)]
+        g.resources["end_stone_bricks"] = [
+            BlockHit("end_stone_bricks", "end_stone_bricks", 100, 60, 208, 8.0, above="air"),
+            BlockHit("end_stone_bricks", "end_stone_bricks", 100, 60, 192, 8.0, above="air"),
+        ]
+        self.assertEqual(_bed_stronghold_stance(g), (100, 60, 192))
+
+    def test_the_bots_own_cell_only_counts_with_ground_under_it(self) -> None:
+        # The stance used to trust the bot's own cell unconditionally; with the candidate list now
+        # read off the scan, a cell with no listed floor is not a stance. The scanned end-stone
+        # brick beside the frame is.
+        g = self._after_portal(white_bed=1)
+        g.hostile_cells = [(80, 60, 190)]
+        g.resources["end_stone_bricks"] = [
+            BlockHit("end_stone_bricks", "end_stone_bricks", 99, 60, 200, 2.0, above="air")]
+        self.assertEqual(_bed_stronghold_stance(g), (99, 60, 200))
+
+    def test_an_unread_nest_digs_the_pocket_instead_of_trusting_the_bots_cell(self) -> None:
+        # run320: empty `hostile_cells` with no spawner listed is not "clear", it is unknown - the
+        # scan may simply not have loaded the cage yet. The pocket dug away from the body is the
+        # stance, not the cell the bot happens to stand on.
+        g = self._after_portal(white_bed=1)
+        self.assertEqual(_bed_pocket_cell(g), (88, 60, 200))
+        self.assertEqual(_bed_stronghold_stance(g), (88, 60, 200))
 
     def test_a_nest_that_thins_out_leaves_the_bed_where_it_is(self) -> None:
         # The spawner's population drops as the bot fights (run280 it160: zero silverfish). With
@@ -9706,6 +9745,18 @@ class EndFightTest(unittest.TestCase):
         self.assertIn("camp_skeleton_spawner", steps)
         self.assertIsNotNone(resolve("camp_skeleton_spawner", g))
         self.assertNotIn("enter_the_end", end_candidates(g))
+
+    def test_a_listed_spawner_offers_the_camp_without_a_loaded_cluster(self) -> None:
+        # run320: the re-gear window stood by the frame with a skeleton spawner in the scan and no
+        # skeletons loaded, and only `hunt_skeleton`-gated offers existed - the camp never ran and
+        # the arrow reserve stayed dry. A listed spawner is the camp's evidence on its own.
+        g = self._entry(bow=1, arrow=2)
+        g.resources["spawner"] = [BlockHit("spawner", "spawner", 104, 59, 200, 3.0)]
+        steps = _end_regear_steps(g)
+        self.assertIn("camp_skeleton_spawner", steps)
+        a = resolve("camp_skeleton_spawner", g)
+        self.assertIsNotNone(a)
+        self.assertTrue(a.args["camp_spawner"])
 
     def test_dropped_arrows_near_the_frame_are_swept(self) -> None:
         # The cleanup reflex: a skeleton hunt or a crossed tick leaves arrows on the ground, and

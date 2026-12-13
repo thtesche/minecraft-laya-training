@@ -1737,7 +1737,9 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
                        "allow_without_shield": False},
                       f"kill a skeleton for its arrows ({want} still short of the End reserve)")
     if label == "camp_skeleton_spawner":
-        if not _overworld(gs) or not _camp_skeleton_wanted(gs):
+        # A listed spawner block is the camp's evidence on its own (run320): the cluster test only
+        # fires once the cage has loaded its population, and by then the reserve is dry.
+        if not _overworld(gs) or not (_camp_skeleton_wanted(gs) or _spawner_listed(gs)):
             return None
         count = min(_end_arrows_wanted(gs), SKELETON_CAMP_BATCH)
         return Action(label, "collect_mob_drop",

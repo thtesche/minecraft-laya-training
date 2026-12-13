@@ -1242,6 +1242,15 @@ class RescueGroundCastTest(unittest.TestCase):
         # `view_blocks find` takes at most eight names per call, and the ground scan is one call.
         self.assertLessEqual(len(RESCUE_GROUND_NAMES), 8)
 
+    def test_the_overworld_scan_reads_spawners_and_the_stronghold_floor(self) -> None:
+        # run320: the chain group never listed `spawner`, so the frame room's cage was invisible
+        # and the bed stance had no static distance to keep clear of; the floor group missed
+        # `end_stone_bricks`, so the stronghold's own floor never read as standable ground.
+        self.assertIn("spawner", perception.CHAIN_NAMES)
+        self.assertLessEqual(len(perception.CHAIN_NAMES), 8)
+        self.assertIn("end_stone_bricks", perception.STRONGHOLD_GROUND_NAMES)
+        self.assertLessEqual(len(perception.STRONGHOLD_GROUND_NAMES), 8)
+
     def test_a_roofed_cell_is_a_rescue_foothold_but_not_open_ground(self) -> None:
         roofed = BlockHit(query="cobblestone", name="cobblestone", x=0, y=0, z=0,
                           distance=0.3, above="cave_air")

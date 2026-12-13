@@ -4,7 +4,8 @@ import math
 from dataclasses import dataclass
 
 from ..perception import (AIR_NAMES, EAT_HUNGER, INVENTORY_NEAR_FULL, INVENTORY_SLOTS,
-                          PORTAL_BLOCK, REGEN_HUNGER, RESCUE_GROUND_NAMES, GameState,
+                          PORTAL_BLOCK, REGEN_HUNGER, RESCUE_GROUND_NAMES,
+                          STRONGHOLD_GROUND_NAMES, GameState,
                           _in_nether_dimension,
                           frame_obsidian_cells, frame_wanted_blocks, portal_interior)
 from ..targets import (EXPLORE_FRONTIER_CHUNKS, EXPLORE_MIN_M, base_target,
@@ -274,6 +275,12 @@ ENDER_PEARLS = ENDER_EYES
 # it, and `predicates` is imported before `stronghold` - a name defined there is not in this
 # module's namespace when those functions run (it would raise `NameError` on the first call).
 STRONGHOLD_BED_NEAR = 8
+# The static clear radius around a *listed* spawner block: a bed candidate within it is dropped
+# even before the loaded-hostile box check, because the cage spawns the moment its population
+# loads (run320/run280: the frame room's spawner stood listed and the stance still offered the
+# bot's own cell five blocks from it). Static complement to `_sleep_box_clear`, never a
+# replacement: a spawner 16+ blocks off cannot refuse the sleep.
+STRONGHOLD_SPAWNER_CLEAR = 16
 # The vertical slack for the same test: the frame sits in a floor the bot may stand a step above.
 STRONGHOLD_BED_NEAR_Y = 4
 # How far out the run digs a bed pocket when every cell beside the frame sits inside the nest's

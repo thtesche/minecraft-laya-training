@@ -209,7 +209,8 @@ expedition.
   require that bed within `respawn_within` (default 128) — this phase is what makes it exist.
 - **After the portal: hardening before the dragon.** The entry window beside the frame
   ([architecture.md](architecture.md#phase-5--the-end-and-the-dragon-2026-11-08-71c9b63)) tops the
-  arrow reserve up from the loaded skeleton spawners (feathers only the fallback), crafts spares
+  arrow reserve up from the skeleton spawners — a listed spawner block opens the camp on its own,
+  no loaded cluster required (feathers only the fallback), crafts spares
   while the diamonds last, and holds the crossing at full health/hunger with `END_FOOD_TARGET = 32`
   edibles before `enter_the_end` fires.
 
@@ -246,7 +247,13 @@ Offered only once the Overworld goal and the Nether haul stand (`tech_tree_compl
    back).
 9. **`craft_bed_stronghold` → `place_bed_stronghold`** — the carried bed, or one from carried wool,
    laid within `STRONGHOLD_BED_NEAR` (8 blocks, `STRONGHOLD_BED_NEAR_Y = 4` vertical) of the frame,
-   on a footing the ground scan proved.
+   on a footing the ground scan proved. The stance reads every standable floor cell the scans list
+   (the stronghold group now reads `end_stone_bricks`), drops candidates inside
+   `STRONGHOLD_SPAWNER_CLEAR` (16) of a *listed* spawner block and inside the loaded-hostile box,
+   and orders the rest by frame distance with the far side of the cage first (run320/run280). The
+   bot's own cell counts only with scan-proven ground under it; empty `hostile_cells` with no
+   spawner listed is an unknown nest, not a clear one, and the pocket dug away from the body is
+   preferred over it.
 10. **The respawn pin closes on the bed click** — `place_bed_stronghold` lays the bed *and*
     clicks it in a single `sleep` call, and the host records that click's respawn exactly like a
     night sleep, so the pin closes the moment the bed stands: there is no separate night sleep

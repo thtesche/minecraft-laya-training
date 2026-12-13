@@ -65,7 +65,14 @@ RESCUE_ABOVE = ("air", "cave_air")
 # already sits at the eight names one `find` accepts. It is the wood a bot deep underground can
 # break without climbing back to a tree (the stronghold and mineshaft corridors), and it is what
 # `get_wood` falls back to when no log is within reach.
-CHAIN_NAMES = ("lava", "chest", "furnace", "smoker", "gold_ore", "end_portal_frame", "oak_planks")
+CHAIN_NAMES = ("lava", "chest", "furnace", "smoker", "gold_ore", "end_portal_frame", "oak_planks",
+               "spawner")
+# The stronghold's own floor, read in its own group: the end-stone bricks the frame room is built
+# from are in none of the ground names above, so the bed stance beside the frame had no floor to
+# read as standable (run320: every candidate cell failed the scan check and the bed was aimed at
+# guessed ring cells). Separate from the rescue cast, which already sits at the eight names one
+# `view_blocks find` accepts.
+STRONGHOLD_GROUND_NAMES = ("end_stone_bricks",)
 # The stew pantry, read in both dimensions: a bowl, a red and a brown mushroom brew a meal
 # whose bowl comes back from every bite, and both mushrooms grow on netherrack as well as on
 # Overworld soil. Its own `view_blocks find` group because the resource group already holds all
@@ -2712,6 +2719,9 @@ async def build(executor) -> GameState:
                     "scan the lava to pour on and a chest at the base"),
                    (MUSHROOM_NAMES, MUSHROOM_LIMIT,
                     "scan the mushrooms that brew into stew when no animal is in reach")]
+    if "nether" not in str(gs.dimension or "").lower():
+        scan_groups.append((STRONGHOLD_GROUND_NAMES, GROUND_LIMIT,
+                            "scan the stronghold's end-stone floor for bed stances"))
     dim = str(gs.dimension or "").lower()
     if "nether" in dim:
         scan_groups.append((NETHER_GROUND_NAMES, NETHER_GROUND_LIMIT,
