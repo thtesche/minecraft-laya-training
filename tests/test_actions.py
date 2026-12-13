@@ -67,7 +67,8 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                            _in_end, _crystals_loaded, _dragon_alive, _dragon_perched,
                            _end_stone_short, CARVED_PUMPKIN, END_STONE, END_STONE_RESERVE,
                            END_HEALTH_FLOOR, END_FOUNTAIN_CELL, BUCKET_IRON,
-                           _end_kit_ready, _end_regear_steps, END_SWORD_SPARE, END_ARROWS,
+                           _end_kit_ready, _end_regear_steps, _end_descent_ready,
+                           END_SWORD_SPARE, END_ARROWS,
                            FLINT_ITEM, FEATHER_ITEM, LOW_DURABILITY,
                            STEW_ITEM, STEW_BATCH, BOWL_ITEM,
                            MUSHROOM_CAP, MUSHROOM_BATCH, MUSHROOM_SEED,
@@ -9652,6 +9653,34 @@ class EndFightTest(unittest.TestCase):
         g.dropped_items = [("arrow", 3, 5.0, (102.0, 60.0, 201.0))]
         self.assertIn("collect_drops", candidates(g))
         self.assertIsNotNone(resolve("collect_drops", g))
+
+    # --- the descent gate (harden before the dragon) ---
+
+    def test_the_descent_gate_blocks_below_full_health_or_hunger(self) -> None:
+        # Full health AND full hunger before the step; below either, the meal owns the tick.
+        g = self._entry(bow=1, cooked_beef=4)
+        g.health = 16.0
+        cands = end_candidates(g)
+        self.assertNotIn("enter_the_end", cands)
+        self.assertIn("eat_food", cands)
+        self.assertIsNotNone(resolve("eat_food", g))
+        g = self._entry(bow=1, cooked_beef=4)
+        g.food = 12.0
+        cands = end_candidates(g)
+        self.assertNotIn("enter_the_end", cands)
+        self.assertIn("eat_food", cands)
+        self.assertIsNotNone(resolve("eat_food", g))
+
+    def test_a_full_body_crosses(self) -> None:
+        self.assertTrue(_end_descent_ready(self._entry(bow=1)))
+
+    def test_the_descent_gate_cannot_loop_on_an_empty_pack(self) -> None:
+        # Nothing edible to eat with: the crossing proceeds on the kit rather than loop on a
+        # wound the frame cannot heal (the same anti-deadlock rule as the bucket and the reserve).
+        g = self._entry(bow=1)
+        g.health = 6.0
+        g.food = 4.0
+        self.assertIn("enter_the_end", end_candidates(g))
 
     def test_position_end_navigates_to_the_fountain(self) -> None:
         a = resolve_end("position_end", self._end())

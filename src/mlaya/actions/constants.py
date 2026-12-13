@@ -766,6 +766,12 @@ END_BOWS = 2
 # snaps on the island. The spare is demanded only once the worn piece is actually near the end
 # (`LOW_DURABILITY`), so a full-health sword never holds the portal shut for a second craft.
 END_SWORD_SPARE = 1
+# --- The descent gate (harden before the dragon) ---
+# The body steps through the portal only at full health and full hunger: hunger full is what
+# drives the natural regeneration that closes a wound, and the wait below the gate is a meal,
+# not a second fight. The gate reads the same `gs.health`/`gs.food` the fight candidates read.
+END_DESCENT_HEALTH = 20.0
+END_DESCENT_HUNGER = 20.0
 # --- The End fight itself (docs: the Phase 5 plan; the server owns the combat) ---
 # The exit fountain the End island generates at the world origin. On arrival the bot stands on an
 # obsidian platform offset from it, and nothing of the fight loads until the body is near the

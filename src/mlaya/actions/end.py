@@ -132,6 +132,13 @@ def _end_entry_candidates(gs: GameState) -> list[str]:
     # the phase and the gate close at the same moment.
     regear = [] if _end_kit_ready(gs) else _end_regear_steps(gs)
     out.extend(regear)
+    # The descent gate: full health, full hunger, before the crossing. Below it the wait is a
+    # meal (a full belly is what regenerates the health), and the crossing is withheld only while
+    # the meal can bind - a pack with nothing edible crosses on its kit rather than loop on a
+    # wound it cannot heal here.
+    descent = not _end_descent_ready(gs) and bool(_first_edible(gs.inventory))
+    if descent:
+        out.append("eat_food")
     # Step through the active portal. The cell is the `activate_portal` centre (`end_portal_cell`),
     # or the stronghold frame itself as a fallback. The respawn guard is met by the bed pinned at the
     # stronghold - `_end_phase_active`, not the wider window - so a kit that cannot be topped up here
@@ -140,7 +147,7 @@ def _end_entry_candidates(gs: GameState) -> list[str]:
     # from base (`_end_supplies_ready`).
     if (_end_phase_active(gs)
             and (gs.end_portal_cell is not None or gs.stronghold_frame is not None)
-            and not regear):
+            and not regear and not descent):
         out.append("enter_the_end")
     return out
 
