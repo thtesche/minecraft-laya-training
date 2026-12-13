@@ -154,6 +154,7 @@ def _end_entry_candidates(gs: GameState) -> list[str]:
 
 def _end_combat_candidates(gs: GameState) -> list[str]:
     """The fight itself, in the End: heal, recover a death's drops, crystals first, then the dragon."""
+    inv = gs.inventory
     out: list[str] = []
     # Heal below the floor: a meal is the only buffer, so it comes before any attack.
     if _end_should_eat(gs):
@@ -163,6 +164,17 @@ def _end_combat_candidates(gs: GameState) -> list[str]:
     # `_can_recover`, which already restricts recovery to a death in the current dimension.
     if _can_recover(gs):
         out.append("recover_drops")
+    # A near-full pack sheds before any gathering (run319: 36/36 of mushrooms, bowls and junk -
+    # `gather_end_stone` and every collect answered [INVENTORY_FULL] while the loop escalated
+    # `destroy_crystal` onto the gather step thirty-seven times, the observer naming `drop_junk`
+    # every time and the offer list never carrying it). `_droppable` names exactly what
+    # `resolve("drop_junk")` will throw - named junk, spare gear, pack clutter, crossed hoard caps
+    # - so the shed is never an offer that turns into a failed tick, and mushrooms, bowls and
+    # anything edible are junk nowhere in the chain (Mushroom Stew stays food). The stuck guard
+    # keeps a ground that refuses the toss from owning the run, the same shape the Nether wave uses.
+    if (gs.slots_used >= INVENTORY_SLOTS - 2 and _droppable(gs, inv)
+            and "drop_junk" not in gs.stuck_labels):
+        out.append("drop_junk")
     if _crystals_loaded(gs):
         # Crystals heal the dragon, so they fall first. Keep end stone on hand for the server's
         # melee staircase to a caged crystal: it reports the shortfall before building and re-audits

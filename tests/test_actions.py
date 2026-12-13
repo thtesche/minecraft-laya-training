@@ -9540,6 +9540,43 @@ class EndFightTest(unittest.TestCase):
         cands = end_candidates(g)
         self.assertEqual(cands, ["gather_end_stone", "destroy_crystal"])
 
+    def test_a_near_full_pack_sheds_before_the_stone_gather(self) -> None:
+        # run319's end stall: 36/36 slots of mushrooms, bowls, food and junk. `gather_end_stone`
+        # and every collect answered [INVENTORY_FULL] while the loop escalated `destroy_crystal`
+        # onto the gather step thirty-seven times. The shed rides ahead of the crystal work so the
+        # room for end stone exists, and the food material the pack stew runs on never goes.
+        g = self._flying(self._end(
+            brown_mushroom=64, red_mushroom=64, bowl=4, rotten_flesh=31,
+            cooked_mutton=15, cobbled_deepslate=3, furnace=1))
+        g.slots_used = INVENTORY_SLOTS
+        g.end_crystals = ((7, 10, 70, 0),)
+        cands = end_candidates(g)
+        self.assertEqual(cands[0], "drop_junk")
+        self.assertLess(cands.index("drop_junk"), cands.index("gather_end_stone"))
+        a = resolve("drop_junk", g)
+        self.assertIsNotNone(a)
+        names = {it["item_name"] for it in a.args["items"]}
+        self.assertIn("cobbled_deepslate", names)
+        self.assertFalse(names & {"brown_mushroom", "red_mushroom", "bowl",
+                                  "rotten_flesh", "cooked_mutton"})
+
+    def test_a_full_pack_of_only_food_makes_no_shed_offer(self) -> None:
+        # The offer names exactly what the resolve will throw: a pack full of stew material has
+        # nothing droppable, so `drop_junk` stays off rather than burning a tick on None.
+        g = self._flying(self._end(brown_mushroom=64, bowl=4, cooked_mutton=36))
+        g.slots_used = INVENTORY_SLOTS
+        self.assertNotIn("drop_junk", end_candidates(g))
+
+    def test_the_end_shed_leaves_two_slots_and_a_refused_ground_alone(self) -> None:
+        # Below the near-full line the gather fits and no shed is offered; once the ground has
+        # refused the toss the stuck guard keeps it off the list, the shape the Nether wave uses.
+        g = self._flying(self._end(cobbled_deepslate=3))
+        g.slots_used = INVENTORY_SLOTS - 3
+        self.assertNotIn("drop_junk", end_candidates(g))
+        g.slots_used = INVENTORY_SLOTS
+        g.stuck_labels = frozenset({"drop_junk"})
+        self.assertNotIn("drop_junk", end_candidates(g))
+
     def test_a_flying_dragon_is_answered_with_the_bow(self) -> None:
         g = self._flying(self._end())
         cands = end_candidates(g)

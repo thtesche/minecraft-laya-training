@@ -1677,8 +1677,13 @@ which tool the moment allows.
   heal below `END_HEALTH_FLOOR = 12.0` (the diamond kit, the MLG water and food are the only
   buffers by design — no potions, no golden apples), recover a death's drops through the shared
   `recover_drops` (its `_can_recover` gate already restricts it to a death in the current
-  dimension), then `gather_end_stone` while the reserve is short and `destroy_crystal` while any
-  crystal is loaded. The crystals heal the dragon, so they fall first, and the server's melee
+  dimension), then — with the pack at or above `INVENTORY_SLOTS - 2` used slots — `drop_junk`
+  ahead of any gathering (run319's end stall: 36/36 of mushrooms, bowls and junk, `gather_end_stone`
+  answering `[INVENTORY_FULL]` while the loop escalated `destroy_crystal` onto the gather step;
+  `_droppable` names exactly what the resolve throws, so mushrooms, bowls and anything edible never
+  go, and the stuck guard keeps a refused ground off the list), then `gather_end_stone` while the
+  reserve is short and `destroy_crystal` while any crystal is loaded. The crystals heal the dragon,
+  so they fall first, and the server's melee
   staircase to a caged one draws on `END_STONE_RESERVE = 64`. With the towers cleared, a perched
   dragon is arrow-immune and answered by `attack_perch`, a flying one by `shoot_dragon`, and
   `prepare_perch` rides along in both windows so the staging notch is dug and verified before the
