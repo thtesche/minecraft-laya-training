@@ -2976,17 +2976,23 @@ def _end_regear_steps(gs: GameState) -> list[str]:
 
 
 def _end_descent_ready(gs: GameState) -> bool:
-    """Whether the body is fit to step through: full health and full hunger.
+    """Whether the body is fit to step through: full health, full hunger, pack at the target.
 
     The descent gate reads the same `gs.health`/`gs.food` the fight and the entry window read -
     one state, no second copy. Below it the wait is a meal: a full belly is what regenerates the
-    health, and the stronghold frame has nothing else to heal with. The gate only ever withholds
-    while a meal can actually bind (the entry window checks `_first_edible` beside it), so a pack
-    with nothing edible crosses on its kit rather than loop on a wound it cannot heal here.
+    health, and the stronghold frame has nothing else to heal with. The pack leg counts the edibles
+    against `END_FOOD_TARGET` - the run's own buffer above the host's 16-item floor - and drops
+    out where no source is in reach, the same unreachable rule `_food_reserve_met` follows: at the
+    frame nothing banks more, so the pack crosses as it stands. The gate only ever withholds while
+    a meal can actually bind (the entry window checks `_first_edible` beside it), so a pack with
+    nothing edible crosses on its kit rather than loop on a wound it cannot heal here.
     """
     if gs.health is not None and gs.health < END_DESCENT_HEALTH:
         return False
-    return gs.food is None or gs.food >= END_DESCENT_HUNGER
+    if gs.food is not None and gs.food < END_DESCENT_HUNGER:
+        return False
+    return (_edible_count(gs.inventory) >= END_FOOD_TARGET
+            or not _food_source_in_reach(gs))
 
 
 def _string_goal(gs: GameState) -> int:

@@ -9674,6 +9674,22 @@ class EndFightTest(unittest.TestCase):
     def test_a_full_body_crosses(self) -> None:
         self.assertTrue(_end_descent_ready(self._entry(bow=1)))
 
+    def test_the_food_target_holds_where_a_source_is_in_reach(self) -> None:
+        # The pack sits under `END_FOOD_TARGET` and an animal is loaded: the meal owns the tick,
+        # the crossing waits (the same shape `_food_reserve_met` follows, scoped to the frame).
+        g = self._entry(bow=1, cooked_beef=4)
+        g.mobs = [("cow", "passive", 1, 5.0)]
+        self.assertFalse(_end_descent_ready(g))
+        cands = end_candidates(g)
+        self.assertNotIn("enter_the_end", cands)
+        self.assertIn("eat_food", cands)
+
+    def test_the_food_target_drops_out_where_no_source_is_in_reach(self) -> None:
+        # At the frame nothing banks more: the pack crosses as it stands rather than the window
+        # idling on a target no step here can reach.
+        g = self._entry(bow=1)
+        self.assertTrue(_end_descent_ready(g))
+
     def test_the_descent_gate_cannot_loop_on_an_empty_pack(self) -> None:
         # Nothing edible to eat with: the crossing proceeds on the kit rather than loop on a
         # wound the frame cannot heal (the same anti-deadlock rule as the bucket and the reserve).

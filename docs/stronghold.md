@@ -207,6 +207,11 @@ expedition.
   stands, the chain lays a bed beside the frame and sleeps in it once, so a death in the End
   respawns at the stronghold instead of the base ~1300 blocks away. `enter_end_portal` will later
   require that bed within `respawn_within` (default 128) — this phase is what makes it exist.
+- **After the portal: hardening before the dragon.** The entry window beside the frame
+  ([architecture.md](architecture.md#phase-5--the-end-and-the-dragon-2026-11-08-71c9b63)) tops the
+  arrow reserve up from the loaded skeleton spawners (feathers only the fallback), crafts spares
+  while the diamonds last, and holds the crossing at full health/hunger with `END_FOOD_TARGET = 32`
+  edibles before `enter_the_end` fires.
 
 ## The chain, in the order the bot walks it
 

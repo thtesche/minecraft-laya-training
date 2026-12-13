@@ -772,6 +772,12 @@ END_SWORD_SPARE = 1
 # not a second fight. The gate reads the same `gs.health`/`gs.food` the fight candidates read.
 END_DESCENT_HEALTH = 20.0
 END_DESCENT_HUNGER = 20.0
+# The host pauses the crossing below 16 edible items; 16 is the floor, not the goal. The run's own
+# target sits above it so the fight starts with a buffer the island cannot replenish (tunable -
+# the descent gate reads this one number). It drops out where no source is in reach, the same
+# unreachable rule `_food_reserve_met` follows: at the frame nothing banks more, so the pack
+# crosses as it stands.
+END_FOOD_TARGET = 32
 # A worn diamond armour piece below this fraction is recrafted before the crossing. The survival
 # floor (`LOW_DURABILITY`, 15%) is too late for a fight with no anvil on the island - and none at
 # the stronghold either, so there is no repair path (user call): the craft is the only replacement,

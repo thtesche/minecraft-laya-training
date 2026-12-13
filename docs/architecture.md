@@ -1654,13 +1654,25 @@ which tool the moment allows.
   the entry/re-entry window: wear a carried `carved_pumpkin` when there is one (it hides the
   enderman gaze; best-effort, never crafted and never a gate), top an empty bucket up into the MLG
   water at a source, and step into `end_portal_cell` — the `activate_portal` centre, with the
-  stronghold frame as the fallback. Ahead of the crossing sit the **re-gear crafts** (plan
-  prepare_end_dragon, A0-rest): `craft_diamond_sword`, `craft_bow` and `craft_arrows`, offered only
-  under their own resolver preconditions, and the crossing is withheld only while one of them can
-  still bind. `_end_kit_ready` is the predicate `_phase_key` uses to name that window
+  stronghold frame as the fallback. Ahead of the crossing sit the **re-gear steps** (plan
+  prepare_end_dragon, A0-rest; hardened by the 2026-12 endgame plan): `craft_diamond_sword`,
+  `craft_bow`, `craft_arrows`, `craft_diamond_<slot>` replacements for any worn piece under
+  `END_ARMOR_FLOOR = 0.5` (no anvil at the stronghold, so there is no repair path — user call),
+  the spare sword while the diamonds for it are banked, and — skeleton arrows are the reserve's
+  main source, feathers only the fallback — `hunt_skeleton`/`camp_skeleton_spawner` while a
+  skeleton is loaded in hunt reach. Every step is offered only under its own resolver
+  preconditions, and the crossing is withheld only while one of them can still bind; the
+  `collect_drops` cleanup reflex for arrows left on the ground rides ahead as a global reaction.
+  `_end_kit_ready` is the predicate `_phase_key` uses to name that window
   `prepare_end_dragon`; the 128-arrow reserve gates the crossing only where the chain can actually
-  run (`_end_supplies_ready`), because holding the portal shut for a reserve that cannot be built
-  at the frame is the run280 deadlock wearing a phase name. In the End it is the fight, in the
+  run (`_end_supplies_ready` reads the whole `craft_arrows` chain — feather and bow included — or a
+  loaded skeleton), because holding the portal shut for a reserve that cannot be built at the frame
+  is the run280 deadlock wearing a phase name. A **descent gate** then holds the step itself at
+  full health and hunger (`END_DESCENT_HEALTH`/`END_DESCENT_HUNGER = 20`) with the pack at
+  `END_FOOD_TARGET = 32` edibles — the run's buffer above the host's 16-item floor, dropping out
+  where no source is in reach: below it the meal owns the tick (a full belly regenerates the
+  health), and a pack with nothing edible crosses on its kit rather than loop on the wound. In the
+  End it is the fight, in the
   order the fight walks it:
   heal below `END_HEALTH_FLOOR = 12.0` (the diamond kit, the MLG water and food are the only
   buffers by design — no potions, no golden apples), recover a death's drops through the shared
