@@ -2829,6 +2829,12 @@ def _end_supplies_ready(gs: GameState) -> bool:
     The stick is read as `_can_sticks` rather than as a literal `stick` in the pack: a carried log
     crafts one, and a gate that counts only the stick already made would call the chain unrunnable
     while `craft_arrows` still binds.
+
+    The feather and the bow are read for the same reason: `craft_arrows` demands both, so a pack
+    missing either cannot bind the craft however complete the rest looks - and a supplies gate
+    that ignores them reports the chain as running while it is not, the override never fires, and
+    the host's 32-arrow pause escalates the tick instead (the run280 shape with the feather leg
+    cut: no feather in the pack, the chain offered as if it could craft, no override, no crossing).
     """
     if _end_arrows_wanted(gs) <= 0:
         return True
@@ -2836,7 +2842,9 @@ def _end_supplies_ready(gs: GameState) -> bool:
     return (_has(inv, "crafting_table")
             and inv.get(FLINT_ITEM, 0) > 0
             and _can_sticks(inv, _logs(inv), _planks(inv))
-            and inv.get("string", 0) > 0)
+            and inv.get("string", 0) > 0
+            and inv.get(FEATHER_ITEM, 0) > 0
+            and _bows_held(gs) > 0)
 
 
 def _end_bows_wanted(gs: GameState) -> int:
@@ -2863,7 +2871,8 @@ def _end_kit_ready(gs: GameState) -> bool:
     escape hatch the crossing already uses: at the stronghold the flint-stick-feather chain needs
     materials the run never carried there, and run280 spent eight escalations holding the portal shut
     for a reserve that produced nothing. Requiring 128 arrows where no chain can run would be that
-    same deadlock wearing a phase name.
+    same deadlock wearing a phase name. A skeleton loaded in hunt reach is the other place the
+    reserve can still be built - the main source - so the window stays open while it can bind.
     """
     inv = gs.inventory
     for slot, _ in DIAMOND_ARMOR:
@@ -2887,17 +2896,22 @@ def _end_kit_ready(gs: GameState) -> bool:
         return False
     if _bows_held(gs) < 1:
         return False
-    return not (_end_arrows_wanted(gs) > 0 and _end_supplies_ready(gs))
+    if _end_arrows_wanted(gs) > 0 and (_end_supplies_ready(gs) or _safe_skeleton_hunt(gs)
+                                       or _camp_skeleton_wanted(gs)):
+        return False
+    return True
 
 
 def _end_regear_steps(gs: GameState) -> list[str]:
     """The kit crafts the re-gear window can actually advance this tick, or [].
 
     Every step here is listed only under its own resolver's preconditions, so an offer never turns
-    into a failed tick, and the crossing is never withheld for a step that cannot run. The farm
-    steps (chickens, gravel, skeletons) are deliberately absent: A2 is about a *loaded* spawner
-    beside the stronghold, and a frame-side hunt that may never load is the hold the plan refuses -
-    the same reason `_stronghold_supply_steps` keeps the farm out of the march.
+    into a failed tick, and the crossing is never withheld for a step that cannot run. Skeleton
+    arrows are the reserve's main source and ride along exactly while a skeleton is loaded in hunt
+    reach - the same guard the resolve binds on, so the camp/hunt never wait on a mob that may
+    never load. Chickens and gravel stay out: the feather and flint fallbacks are supply-chain
+    steps, not a frame-side promise (the same reason `_stronghold_supply_steps` keeps the farm out
+    of the march).
     """
     inv = gs.inventory
     table = _has(inv, "crafting_table")
@@ -2913,6 +2927,12 @@ def _end_regear_steps(gs: GameState) -> list[str]:
     if (_end_arrows_wanted(gs) > 0 and _bows_held(gs) > 0 and table and sticks
             and _has(inv, FLINT_ITEM) and _has(inv, FEATHER_ITEM)):
         out.append("craft_arrows")
+    # The renewable half of the reserve: a skeleton in hunt reach is a fight the resolve will bind,
+    # and a cluster is the spawner camp. Both gate on the loaded mobs themselves, never on a hope.
+    if _end_arrows_wanted(gs) > 0 and _safe_skeleton_hunt(gs):
+        out.append("hunt_skeleton")
+    if _camp_skeleton_wanted(gs):
+        out.append("camp_skeleton_spawner")
     return out
 
 

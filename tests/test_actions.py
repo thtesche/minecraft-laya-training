@@ -9498,8 +9498,8 @@ class EndFightTest(unittest.TestCase):
                 self.assertIsNotNone(resolve(step, g), f"{step} offered but unresolvable")
 
     def test_the_window_offers_no_farm_step(self) -> None:
-        # Chickens, gravel and skeletons are A2's question (a *loaded* spawner beside the
-        # stronghold); a frame-side hunt that may never load is the hold the plan refuses.
+        # Chickens and gravel stay out (the feather/flint fallbacks); skeletons ride only while
+        # loaded, which this empty-mob state is not - so the offer list stays pure crafts.
         steps = _end_regear_steps(self._entry(bow=1, flint=1, feather=1, oak_log=1, string=3))
         self.assertTrue(steps)
         self.assertTrue(all(s in ("craft_diamond_sword", "craft_bow", "craft_arrows") for s in steps))
@@ -9606,14 +9606,52 @@ class EndFightTest(unittest.TestCase):
         self.assertTrue(a.args["allow_low_supplies"])
 
     def test_enter_the_end_holds_while_the_reserve_can_still_be_crafted(self) -> None:
-        # With flint, sticks and string in the pack the gate is worth opening properly first.
-        g = self._entry(arrow=2, flint=4, stick=3, string=12)
+        # With the whole `craft_arrows` chain in the pack - table, flint, sticks, string, feather
+        # and a bow - the gate is worth opening properly first.
+        g = self._entry(arrow=2, flint=4, stick=3, string=12, bow=1, feather=1)
         self.assertTrue(_end_supplies_ready(g))
         self.assertNotIn("allow_low_supplies", resolve_end("enter_the_end", g).args)
         # A full reserve needs no override either.
         g2 = self._entry(arrow=128)
         self.assertTrue(_end_supplies_ready(g2))
         self.assertNotIn("allow_low_supplies", resolve_end("enter_the_end", g2).args)
+
+    def test_a_featherless_pack_takes_the_override(self) -> None:
+        # `craft_arrows` demands a feather and a bow; the supplies gate reads them too, so a pack
+        # missing either crosses on the override instead of escalating on a chain that cannot bind
+        # (the run280 shape with the feather leg cut: no feather, the chain "runs", no override).
+        g = self._entry(arrow=2, flint=4, stick=3, string=12, bow=1)
+        self.assertFalse(_end_supplies_ready(g))
+        self.assertTrue(resolve_end("enter_the_end", g).args["allow_low_supplies"])
+        g2 = self._entry(arrow=2, flint=4, stick=3, string=12, feather=1)
+        self.assertFalse(_end_supplies_ready(g2))          # no bow: the craft cannot bind either
+        self.assertTrue(resolve_end("enter_the_end", g2).args["allow_low_supplies"])
+
+    def test_a_loaded_skeleton_is_hunted_at_the_frame(self) -> None:
+        # Skeleton arrows are the reserve's main source, so a skeleton loaded in hunt reach makes
+        # the hunt a frame-side step - and the crossing waits while it can still bind.
+        g = self._entry(bow=1, arrow=2)
+        g.mobs = [("skeleton", "hostile", 1, 8.0)]
+        steps = _end_regear_steps(g)
+        self.assertIn("hunt_skeleton", steps)
+        self.assertIsNotNone(resolve("hunt_skeleton", g))
+        self.assertNotIn("enter_the_end", end_candidates(g))
+
+    def test_a_loaded_cluster_offers_the_spawner_camp(self) -> None:
+        g = self._entry(bow=1, arrow=2)
+        g.mobs = [("skeleton", "hostile", 1, 8.0) for _ in range(3)]
+        steps = _end_regear_steps(g)
+        self.assertIn("camp_skeleton_spawner", steps)
+        self.assertIsNotNone(resolve("camp_skeleton_spawner", g))
+        self.assertNotIn("enter_the_end", end_candidates(g))
+
+    def test_dropped_arrows_near_the_frame_are_swept(self) -> None:
+        # The cleanup reflex: a skeleton hunt or a crossed tick leaves arrows on the ground, and
+        # the global `collect_drops` reaction rides ahead of the entry window while they lie.
+        g = self._entry(bow=1, arrow=2)
+        g.dropped_items = [("arrow", 3, 5.0, (102.0, 60.0, 201.0))]
+        self.assertIn("collect_drops", candidates(g))
+        self.assertIsNotNone(resolve("collect_drops", g))
 
     def test_position_end_navigates_to_the_fountain(self) -> None:
         a = resolve_end("position_end", self._end())
