@@ -267,6 +267,10 @@ def _end_combat_candidates(gs: GameState) -> list[str]:
             out.append("shoot_dragon")
             out.append("prepare_perch")
     else:
+        # run322/323: a slain world loads nothing either - the kill receipt must close this branch
+        # too, or the tick roams an arena whose entities no longer exist.
+        if end_complete(gs):
+            return out
         # Nothing loaded, and the dragon not slain (or the goal would have closed): walk to the
         # fountain so the towers, their crystals and the dragon load as entities to attack.
         # run322: standing on the fountain with nothing loaded must not re-offer the walk — the

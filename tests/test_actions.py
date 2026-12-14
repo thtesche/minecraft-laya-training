@@ -9608,6 +9608,13 @@ class EndFightTest(unittest.TestCase):
         g = self._end(pos=(0.5, 61.0, 0.3))
         self.assertEqual(end_candidates(g), ["explore"])
 
+    def test_a_slain_world_offers_no_roaming(self) -> None:
+        # run322/323: the dragon's receipt latched from the ledger, the arena empty - the fight is
+        # over, and an explore/position_end cycle on a dead world is pure stall.
+        g = self._end(pos=(0.5, 61.0, 0.3))
+        g.dragon_slain = True
+        self.assertEqual(end_candidates(g), [])
+
     def test_gather_end_stone_batches_within_the_collect_block_cap(self) -> None:
         # run322: the host refuses a collect_block over 32 (MCP -32602); the 64 reserve fills in batches.
         g = self._end(**{END_STONE: 50})
