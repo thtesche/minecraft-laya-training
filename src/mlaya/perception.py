@@ -1517,6 +1517,12 @@ class GameState:
     end_entered: bool = False
     dragon_slain: bool = False
     end_portal_cell: tuple[int, int, int] | None = None
+    # The height a `position_end` walk was refused at, read back out of the server's own answer
+    # (`_note_end_fountain`): `[NAVIGATION_TARGET_UNSUPPORTED] ... The ground in that column is at
+    # y=<ground>.` The next walk aims at ground+1 instead of the hardcoded fountain cell (run321:
+    # the column at (0, 64, 0) has its ground at y=61 in this world, and 108 ticks of position_end
+    # walked nowhere on the air above it).
+    end_fountain_y: int | None = None
 
     def resource_nearest(self, name: str) -> BlockHit | None:
         hits = self.resources.get(name)
@@ -1666,6 +1672,7 @@ class GameState:
             "end_entered": self.end_entered,
             "dragon_slain": self.dragon_slain,
             "end_portal_cell": list(self.end_portal_cell) if self.end_portal_cell else None,
+            "end_fountain_y": self.end_fountain_y,
             # The resolved milestones and the source of each. Logged for the same reason the
             # furnace's facts were: a run that started on a half-played world and rebuilt its
             # gate cannot be read afterwards unless the tick says what it believed about the
@@ -1703,7 +1710,7 @@ class GameState:
                       "powder_bank", "frame_eyes", "frontier_heading", "frontier_distance", "warped_forest",
                       "explore_stalls", "nether_landmarks", "dead_end_cells",
                       "dragon_id", "dragon_health", "dragon_phase", "dragon_perched",
-                      "end_entered", "dragon_slain"):
+                      "end_entered", "dragon_slain", "end_fountain_y"):
             value = data.get(field)
             if value is not None:
                 setattr(gs, field, value)

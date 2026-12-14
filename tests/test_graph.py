@@ -3485,6 +3485,45 @@ class BaseAnchorRepairTest(unittest.TestCase):
         self.assertIsNone(agent.base)
 
 
+class EndFountainHeightTest(unittest.TestCase):
+    """`position_end` re-aims at the ground the server names when the cell has no footing.
+
+    Live, run321: the arena's centre column `(0, 64, 0)` has its ground at y=61, so every walk at
+    the hardcoded height answered `[NAVIGATION_TARGET_UNSUPPORTED]` - 108 ticks aimed at air above
+    the column while the fight never loaded. The refusal names the real height, so the next walk
+    stands on ground+1 (the same read-the-server's-answer-back move as the base anchor above).
+    """
+
+    class _Action:
+        def __init__(self, label: str, tool: str) -> None:
+            self.label = label
+            self.tool = tool
+
+    _UNSUPPORTED = ("[NAVIGATION_TARGET_UNSUPPORTED] No usable footing was observed within 1 "
+                    "blocks of 0, 64, 0. The ground in that column is at y=61. Choose an "
+                    "observed supported height, or pass build: true to scaffold to this point "
+                    "deliberately.")
+
+    def _agent(self) -> Agent:
+        agent = Agent.__new__(Agent)
+        agent._end_fountain_y = None
+        return agent
+
+    def test_the_walk_re_aims_at_the_reported_ground(self) -> None:
+        agent = self._agent()
+        agent._note_end_fountain(self._Action("position_end", "navigate"), False,
+                                 self._UNSUPPORTED)
+        self.assertEqual(agent._end_fountain_y, 62)
+
+    def test_success_other_labels_and_unparseable_text_leave_it_alone(self) -> None:
+        agent = self._agent()
+        agent._note_end_fountain(self._Action("position_end", "navigate"), True, self._UNSUPPORTED)
+        agent._note_end_fountain(self._Action("explore", "navigate"), False, self._UNSUPPORTED)
+        agent._note_end_fountain(self._Action("position_end", "navigate"), False,
+                                 "[NAVIGATION_STOPPED] repeated_movement_failure")
+        self.assertIsNone(agent._end_fountain_y)
+
+
 class DropHoleTest(unittest.TestCase):
     """A drop whose disposal pit the terrain refuses falls back to the open ground.
 

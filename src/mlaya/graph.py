@@ -998,6 +998,10 @@ class Agent:
         self._end_entered = False
         self._dragon_slain = False
         self._end_portal_cell: tuple[int, int, int] | None = None
+        # The height `position_end` was refused at, read back out of the server's
+        # `[NAVIGATION_TARGET_UNSUPPORTED]` answer (`_note_end_fountain`): the walk re-aims at it
+        # instead of the hardcoded fountain cell, whose column may have its ground lower (run321).
+        self._end_fountain_y: int | None = None
         # The end portal frame the locate phase confirmed (`_note_locate`): the cell the bot has to
         # walk to before `activate_end_portal` can aim at anything. A locate "succeeds" the moment a
         # frame chunk loads, so this is the only record of where the frame actually is.
@@ -1150,6 +1154,10 @@ class Agent:
                     and not self._end_portal_cell):
                 self._end_portal_cell = tuple(int(v) for v in portal_cell)
                 restored.append("end_portal_cell")
+            fountain_y = note.get("end_fountain_y")
+            if isinstance(fountain_y, int) and self._end_fountain_y is None:
+                self._end_fountain_y = fountain_y
+                restored.append("end_fountain_y")
         if restored:
             self.log.append({"stage": "policy", "reason": "world_state_restored",
                              "facts": restored, "gate": facts.gate_cell})
@@ -1285,6 +1293,7 @@ class Agent:
         gs.end_entered = self._end_entered
         gs.dragon_slain = self._dragon_slain
         gs.end_portal_cell = self._end_portal_cell
+        gs.end_fountain_y = getattr(self, "_end_fountain_y", None)
         # Which Nether trip the body is on, derived from the same predicate the planner's Nether
         # block splits on, so the phase sentence the model reads describes the trip it is really
         # making (see `perception._phase_key`).
@@ -2576,6 +2585,7 @@ class Agent:
         gs.end_entered = self._end_entered
         gs.dragon_slain = self._dragon_slain
         gs.end_portal_cell = self._end_portal_cell
+        gs.end_fountain_y = getattr(self, "_end_fountain_y", None)
         gs.nether_trip = "pearls" if _pearl_wave_trip(gs) else "rods"
         gs.stuck_labels = frozenset(self._stuck_off)
         gs.defer_quiet = self._defer_quiet
@@ -3827,6 +3837,24 @@ class Agent:
             return
         self.base = (bx, y, bz)
 
+    def _note_end_fountain(self, action, ok: bool, text: str | None) -> None:
+        """Re-pin the `position_end` walk to the ground the server actually found.
+
+        The fountain cell `(0, 64, 0)` is a guess at the arena's centre height; run321's world has
+        its ground at y=61 there, so every walk answered `[NAVIGATION_TARGET_UNSUPPORTED] No usable
+        footing ... The ground in that column is at y=61` - 108 ticks aimed at air above the
+        column. The refusal names the real height, so the next walk stands on ground+1 instead
+        (the same read-the-server's-answer-back move as `_note_base`). One tick to heal, then the
+        walk proceeds; a world whose ground sits elsewhere heals the same way.
+        """
+        if ok or action.label != "position_end" or action.tool != "navigate":
+            return
+        if "NAVIGATION_TARGET_UNSUPPORTED" not in (text or ""):
+            return
+        y = perception.parse_ground_height(text or "")
+        if y is not None:
+            self._end_fountain_y = y + 1
+
     def _release_hole_memory(self, pos: tuple[float, float, float] | None) -> None:
         """Let a pit the terrain refused be tried again once the bot has walked away from it.
 
@@ -4504,6 +4532,7 @@ class Agent:
         self._note_rescue(action, _ok, _text)
         self._note_lava_walk(action, _ok)
         self._note_base(action, _ok, _text)
+        self._note_end_fountain(action, _ok, _text)
         self._note_drop(action, _ok, _text, before)
         self._note_chest(action, _ok, _text)
         self._note_chest_lid(action, _ok, _text)
