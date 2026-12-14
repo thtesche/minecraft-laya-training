@@ -66,6 +66,7 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                            end_candidates, resolve_end, end_complete, END_LABELS,
                            _in_end, _crystals_loaded, _dragon_alive, _dragon_perched,
                            _end_stone_short, CARVED_PUMPKIN, END_STONE, END_STONE_RESERVE,
+                           COLLECT_BLOCK_MAX,
                            END_HEALTH_FLOOR, END_FOUNTAIN_CELL, BUCKET_IRON, END_ENTRY_SHED_FREE,
                            _end_kit_ready, _end_regear_steps, _end_descent_ready,
                            END_SWORD_SPARE, END_ARROWS, DIAMOND_ARMOR_COST, END_ARMOR_FLOOR,
@@ -9606,6 +9607,14 @@ class EndFightTest(unittest.TestCase):
         # run322: nothing loads while the bot re-offers a reached cell; roam so the fight entities load.
         g = self._end(pos=(0.5, 61.0, 0.3))
         self.assertEqual(end_candidates(g), ["explore"])
+
+    def test_gather_end_stone_batches_within_the_collect_block_cap(self) -> None:
+        # run322: the host refuses a collect_block over 32 (MCP -32602); the 64 reserve fills in batches.
+        g = self._end(**{END_STONE: 50})
+        a = resolve_end("gather_end_stone", g)
+        self.assertEqual(a.args["count"], 14)
+        g2 = self._end()
+        self.assertEqual(resolve_end("gather_end_stone", g2).args["count"], COLLECT_BLOCK_MAX)
 
     def test_crystals_fall_before_the_dragon_is_touched(self) -> None:
         g = self._flying(self._end(**{END_STONE: END_STONE_RESERVE}))

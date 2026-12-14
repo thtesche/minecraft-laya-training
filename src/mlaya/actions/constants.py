@@ -805,6 +805,9 @@ END_FOUNTAIN_CELL = (0, 64, 0)
 # no Overworld pre-stack - it is mined on the island between crystals.
 END_STONE = "end_stone"
 END_STONE_RESERVE = 64
+# The MCP server refuses a `collect_block` above this (Too big, -32602); every batch the brain
+# sends must fit inside it (run322: a 64 end-stone batch was refused outright).
+COLLECT_BLOCK_MAX = 32
 # Below this health the fight stops attacking and heals instead: there are no potions or golden
 # apples by design (consistent with the tech tree), so the only buffer is the diamond kit, the MLG
 # water reflex and food eaten back up. `_must_eat` already owns an acute tick; this is the softer

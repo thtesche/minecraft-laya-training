@@ -318,8 +318,11 @@ def resolve_end(label: str, gs: GameState) -> Action | None:
         if not _in_end(gs) or not _end_stone_short(gs):
             return None
         carried = int(inv.get(END_STONE, 0))
+        # run322: collect_block caps a call at MAX_COLLECT_BLOCKS; a 64-batch was refused outright
+        # (MCP -32602 Too big), so the reserve fills in server-sized batches.
+        want = min(END_STONE_RESERVE - carried, COLLECT_BLOCK_MAX)
         return Action(label, "collect_block",
-                      {"block_name": END_STONE, "count": END_STONE_RESERVE - carried},
+                      {"block_name": END_STONE, "count": want},
                       f"mine end stone for the crystal staircases ({carried}/{END_STONE_RESERVE})")
     if label == "destroy_crystal":
         if not _crystals_loaded(gs):
