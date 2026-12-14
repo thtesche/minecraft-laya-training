@@ -2260,6 +2260,13 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
         mx, my, mz = (math.floor(v) for v in gs.pos)
         cells = [{"x": mx + dx, "y": my, "z": mz + dz, "block_name": "air"}
                  for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+        # Cells a no-op dig already proved air are not dug again (run324 it259-268: the same four
+        # cells `dug: 0` three times over through the escalation cycle). Nothing left to clear is
+        # nothing left to unblock: stand down and let the ladder fall through to the walk.
+        air = getattr(gs, "air_cells", frozenset())
+        cells = [c for c in cells if (c["x"], c["y"], c["z"]) not in air]
+        if not cells:
+            return None
         return Action(label, "build_structure", {"blocks": cells},
                       "dig a small pocket around the bot for the carried workstation or bed")
     if label == "dig_out":
@@ -2286,19 +2293,28 @@ def resolve(label: str | None, gs: GameState, target=None) -> Action | None:
         if gs.base is not None:
             bx, by, bz = gs.base[0] - mx, gs.base[1] - my, gs.base[2] - mz
             sides.sort(key=lambda d: -(d[0] * bx + d[1] * by + d[2] * bz))
-        dx, dy, dz = sides[gs.dig_out_try % len(sides)]
-        if dy:
-            # A one-wide shaft: three cells above the head. The climb back is the pathfinder's,
-            # which scaffolds the column from the policy's `scaffold_blocks` (survival.py).
-            cells = [{"x": mx, "y": my + dy * k, "z": mz, "block_name": "air"}
-                     for k in (2, 3, 4)]
-        else:
-            # Feet and head height, three cells long: a corridor the bot walks out along, short
-            # enough to dig by hand (the shut-in bot of run90 carried no tool at all).
-            cells = [{"x": mx + dx * k, "y": my + h, "z": mz + dz * k, "block_name": "air"}
-                     for k in (1, 2, 3) for h in (0, 1)]
-        return Action(label, "build_structure", {"blocks": cells},
-                      "dig a short tunnel out of the pocket the pathfinder cannot leave")
+        # A side a no-op dig proved all-air is skipped, not dug again (run324 it264-265: the east
+        # and south corridors came back `dug: 0` and were re-dug on every further refusal). Every
+        # side proven open means the pocket is air and digging has nothing left to answer: stand
+        # down and let the walk refusals and System 2 find another way out of the cell.
+        air = getattr(gs, "air_cells", frozenset())
+        order = sides[gs.dig_out_try % len(sides):] + sides[:gs.dig_out_try % len(sides)]
+        for dx, dy, dz in order:
+            if dy:
+                # A one-wide shaft: three cells above the head. The climb back is the pathfinder's,
+                # which scaffolds the column from the policy's `scaffold_blocks` (survival.py).
+                cells = [{"x": mx, "y": my + dy * k, "z": mz, "block_name": "air"}
+                         for k in (2, 3, 4)]
+            else:
+                # Feet and head height, three cells long: a corridor the bot walks out along, short
+                # enough to dig by hand (the shut-in bot of run90 carried no tool at all).
+                cells = [{"x": mx + dx * k, "y": my + h, "z": mz + dz * k, "block_name": "air"}
+                         for k in (1, 2, 3) for h in (0, 1)]
+            cells = [c for c in cells if (c["x"], c["y"], c["z"]) not in air]
+            if cells:
+                return Action(label, "build_structure", {"blocks": cells},
+                              "dig a short tunnel out of the pocket the pathfinder cannot leave")
+        return None
     if label == "surface_up":
         if not _gear_ready(gs) or gs.pos is None or _at_surface(gs) or _in_nether(gs):
             return None

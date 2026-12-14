@@ -1319,6 +1319,26 @@ class MakeRoomTest(unittest.TestCase):
     def test_none_without_position(self) -> None:
         self.assertIsNone(resolve("make_room", gs()))
 
+    def test_proven_air_cells_are_not_dug_again(self) -> None:
+        # run324 it259-268: `make_room` and `dig_out` kept digging the same already-air cells
+        # around (-37,65,-31) (`dug: 0`, ok, world unchanged) through the escalation cycle to
+        # dead_end. A no-op dig proves the cells it asked for are air; proving it again only
+        # burns ticks and escalations, so the resolver skips proven cells and stands down when
+        # nothing is left to dig.
+        air = frozenset({(-277, 87, -52), (-279, 87, -52), (-278, 87, -51), (-278, 87, -53)})
+        self.assertIsNone(resolve("make_room",
+                                  gs(pos=(-277.5, 87.0, -51.6), air_cells=air)))
+        # Half proven: only the unproven cells are dug.
+        a = resolve("make_room", gs(pos=(-277.5, 87.0, -51.6),
+                                    air_cells=frozenset({(-277, 87, -52), (-279, 87, -52)})))
+        self.assertEqual({(c["x"], c["y"], c["z"]) for c in a.args["blocks"]},
+                         {(-278, 87, -51), (-278, 87, -53)})
+        # The refused-placement cell ignores the proof: the server named that exact cell.
+        a = resolve("make_room", gs(pos=(-178.5, 63.0, -120.4), blocked_cell=(-180, 64, -118),
+                                    air_cells=air))
+        self.assertEqual(a.args["blocks"],
+                         [{"x": -180, "y": 64, "z": -118, "block_name": "air"}])
+
     def test_digs_the_cell_a_placement_was_refused_at(self) -> None:
         # Live, from-zero run: `place_chest` targets the cell beside the base anchor, that cell
         # held `grass_block`, and a pocket around the bot would not have touched it.
@@ -12634,6 +12654,21 @@ class DigOutTest(unittest.TestCase):
             cells = resolve("dig_out", g).args["blocks"]
             self.assertTrue(all(c["y"] >= 64 for c in cells),
                             f"dig_out_try={attempt} aimed below the feet: {cells}")
+
+    def test_a_side_proven_air_turns_to_the_next_side(self) -> None:
+        # run324 it264-265: the east and south corridors came back `dug: 0` - air all along -
+        # and every further refusal re-dug the same faces. A side a no-op dig proved open is
+        # skipped; when every side is proven air there is nothing left to dig from this cell.
+        east = {(k, 64 + h, 0) for k in (1, 2, 3) for h in (0, 1)}
+        g = gs(pos=(0.5, 64.0, 0.5), boxed_in=True, air_cells=frozenset(east))
+        first = resolve("dig_out", g).args["blocks"][0]
+        self.assertEqual((first["x"], first["y"], first["z"]), (0, 64, 1))
+        all_sides = set()
+        for dx, dz in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+            all_sides |= {(dx * k, 64 + h, dz * k) for k in (1, 2, 3) for h in (0, 1)}
+        all_sides |= {(0, 66, 0), (0, 67, 0), (0, 68, 0)}
+        self.assertIsNone(resolve("dig_out", gs(pos=(0.5, 64.0, 0.5), boxed_in=True,
+                                                air_cells=frozenset(all_sides))))
 
     def test_a_base_above_the_bot_digs_up_first(self) -> None:
         # The tunnel runs toward the anchor in three dimensions, not just in the x/z plane: a bot

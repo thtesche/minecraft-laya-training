@@ -462,6 +462,13 @@ def _dig_changed_world(res, delta: dict | None) -> bool:
     return int(dug) > 0 or _yielded(delta)
 
 
+def _dig_cells(action) -> frozenset:
+    """The cells a `build_structure` dig asked to clear (the run324 air proof)."""
+    return frozenset((c["x"], c["y"], c["z"])
+                     for c in ((getattr(action, "args", None) or {}).get("blocks") or [])
+                     if isinstance(c, dict))
+
+
 def _fail_code(text: str | None) -> str | None:
     """The tool-result code that identifies a refusal, for the stuck-offer guard.
 
@@ -624,6 +631,12 @@ class Agent:
     # `_note_boxed` on the central result path, and 0 is exactly "no no-op dig counted yet". The
     # counter is rebound (never mutated in place), so the shared default is never written.
     _dig_out_noops: int = 0
+
+    # The cells the no-op digs from the cell the body stands on proved air (`_note_boxed`,
+    # `GameState.air_cells`). Class defaults for the same reason as `_dig_out_noops`: a stub agent
+    # built with `Agent.__new__` reads them. Both are rebound (never mutated in place).
+    _air_cell: tuple[int, int, int] | None = None
+    _air_cells: frozenset = frozenset()
 
     # How many times each label has been taken off the offer by a stall guard this run, and how
     # many stall/idle-triggered escalations have been spent. The count is observability only: there
@@ -1223,6 +1236,7 @@ class Agent:
         gs.recover_written_off = frozenset(self._recover_written_off)
         gs.boxed_in = self._boxed[1] >= BOXED_REPEATS
         gs.dig_out_try = self._dig_out_tries
+        gs.air_cells = self._air_cells
         # One decision off the feet in water, counted here so `candidates` can hold the rescue
         # back for its first moments (live, run15).
         self._water_ticks = self._water_ticks + 1 if (gs.in_water and not gs.on_ground) else 0
@@ -2600,6 +2614,7 @@ class Agent:
         # after. One tick is the whole difference between a tunnel and suffocating (run95).
         gs.boxed_in = self._boxed[1] >= BOXED_REPEATS
         gs.dig_out_try = self._dig_out_tries
+        gs.air_cells = self._air_cells
         gs.progress = progress.progress_of(gs, self._durable)
 
     def _milestones(self, gs) -> progress.Progress:
@@ -4365,6 +4380,11 @@ class Agent:
         if gs.pos is None:
             return
         cell = _cell(gs.pos)
+        if cell != self._air_cell:
+            # The air proofs belong to the cell they were dug from: the body moving off is new
+            # ground, and the set starts empty there (run324).
+            self._air_cell = cell
+            self._air_cells = frozenset()
         last, reps = self._boxed
         if action.label == "dig_out":
             if ok:
@@ -4374,6 +4394,10 @@ class Agent:
                     self._boxed = (cell, BOXED_REPEATS - 1)
                 else:
                     self._dig_out_noops += 1
+                    # `dug: 0` proves every cell the dig asked for is air: remember them so the
+                    # resolver turns to the next side instead of re-digging the same openness
+                    # (run324 it264-265).
+                    self._air_cells = self._air_cells | _dig_cells(action)
                     if self._dig_out_noops >= DIG_OUT_NOOP_RELEASE:
                         # Two digs in a row came back air: the faces they cleared are open, the
                         # pocket is no sealed box, and the refusals that raised the latch are no
@@ -4417,6 +4441,10 @@ class Agent:
             self._boxed = (None, 0)
             self._dig_out_tries = 0
         if ok:
+            if action.label == "make_room" and not _dig_changed_world(res, delta):
+                # A pocket that cleared nothing proved its cells air, same as a no-op `dig_out`
+                # (run324 it259-267: the same four cells dug three times over).
+                self._air_cells = self._air_cells | _dig_cells(action)
             return
         if shut_in(text, gs.pos) or "repeated_movement_failure" in (text or ""):
             # `repeated_movement_failure` is the body not moving on a re-issued route: the bot is

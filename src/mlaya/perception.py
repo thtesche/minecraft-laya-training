@@ -1472,6 +1472,12 @@ class GameState:
     # owns the tick, and `dig_out_try` turns each further tunnel to the next side (live, run90).
     boxed_in: bool = False
     dig_out_try: int = 0
+    # Cells a no-op dig already proved air (`Agent._note_boxed`): a dig that came back ok having
+    # broken nothing (`dug: 0`) cleared nothing, and re-digging the same air changes the pocket no
+    # more while burning ticks and escalations (live, run324 it259-268: `make_room` and `dig_out`
+    # dug the same air around (-37,65,-31) through the escalation cycle to dead_end). The dig
+    # resolvers skip these cells; the set is dropped when the body leaves the cell.
+    air_cells: frozenset = frozenset()
     # Decisions the bot has spent off its feet in water, counted by the loop (`Agent._inject`).
     # `escape_water` owns the tick only once this reaches `actions.WATER_RESCUE_AFTER`, so a goal
     # that crosses water the server can swim is not torn up the moment an action comes back

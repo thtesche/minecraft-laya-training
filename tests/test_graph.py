@@ -7959,6 +7959,39 @@ class ShutInTest(unittest.TestCase):
         self.assertEqual(agent._boxed, ((-49, 32, 5), 1))
         self.assertEqual(agent._dig_out_tries, 2)   # the sides tried stay tried
 
+    def test_noop_digs_remember_the_air_they_proved(self) -> None:
+        # run324 it259-268: digs came back ok with `dug: 0` around (-37,65,-31) and the same air
+        # cells were dug again through the escalation cycle. Each no-op dig records the cells it
+        # proved air for `gs.air_cells` (the resolvers skip them); a dig that broke blocks proves
+        # nothing, and the body leaving the cell forgets the proofs.
+        class Dig:
+            def __init__(self, cells) -> None:
+                self.label = "dig_out"
+                self.args = {"blocks": [{"x": x, "y": y, "z": z, "block_name": "air"}
+                                        for x, y, z in cells]}
+
+        agent = self._agent()
+        here = gs(pos=(-36.5, 65.0, -30.5))
+        agent._boxed = ((-37, 65, -30), BOXED_REPEATS)
+        agent._note_boxed(here, Dig([(-36, 65, -31), (-36, 66, -31)]), True, "", self._dig(0),
+                          {"pos_delta": 0.0, "inventory_delta": {}})
+        self.assertEqual(agent._air_cells, frozenset({(-36, 65, -31), (-36, 66, -31)}))
+        # A dig that broke blocks proves nothing about air.
+        agent._note_boxed(here, Dig([(-37, 65, -32)]), True, "", self._dig(4),
+                          {"pos_delta": 0.0, "inventory_delta": {}})
+        self.assertEqual(agent._air_cells, frozenset({(-36, 65, -31), (-36, 66, -31)}))
+        # A make_room pocket that cleared nothing proves its cells too.
+        pocket = Dig([(-38, 65, -31)])
+        pocket.label = "make_room"
+        agent._note_boxed(here, pocket, True, "", self._dig(0),
+                          {"pos_delta": 0.0, "inventory_delta": {}})
+        self.assertEqual(agent._air_cells,
+                         frozenset({(-36, 65, -31), (-36, 66, -31), (-38, 65, -31)}))
+        # The body left the cell: the proofs belonged to the old ground.
+        agent._note_boxed(gs(pos=(-30.5, 65.0, -30.5)), Dig([]), True, "", self._dig(0),
+                          {"pos_delta": 0.0, "inventory_delta": {}})
+        self.assertEqual(agent._air_cells, frozenset())
+
     def test_a_dig_that_broke_blocks_hands_the_walk_back(self) -> None:
         agent = self._agent()
         here = gs(pos=(-48.33, 32.0, 5.52))
