@@ -795,6 +795,8 @@ END_ARMOR_FLOOR = 0.5
 # The exit fountain the End island generates at the world origin. On arrival the bot stands on an
 # obsidian platform offset from it, and nothing of the fight loads until the body is near the
 # centre; `position_end` navigates here so the towers, crystals and dragon become loaded entities.
+# The height is a guess at the arena's centre: a walk refused for missing footing there re-aims at
+# the ground the server names (`Agent._note_end_fountain`, run321's column ground sits at y=61).
 END_FOUNTAIN_CELL = (0, 64, 0)
 # End stone the loop keeps on hand for the server's crystal-tower staircases. A caged crystal the
 # bow cannot clear is reached by a melee staircase the server builds from carried end stone, and it

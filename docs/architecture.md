@@ -1667,7 +1667,14 @@ which tool the moment allows.
   the entry/re-entry window: wear a carried `carved_pumpkin` when there is one (it hides the
   enderman gaze; best-effort, never crafted and never a gate), top an empty bucket up into the MLG
   water at a source, and step into `end_portal_cell` — the `activate_portal` centre, with the
-  stronghold frame as the fallback. Ahead of the crossing sit the **re-gear steps** (plan
+  stronghold frame as the fallback. Ahead of the crossing sits the **pack shed** (run321): the
+  frame is reached with a full pack of stronghold and expedition clutter, and a crossing on it
+  lands the fight with no slot left — `[INVENTORY_FULL]` ×53, and once across even `drop_junk`
+  could not dig a drop hole (`DROP_HOLE_UNAVAILABLE` ×8). At `END_ENTRY_SHED_FREE = 4` free slots
+  or fewer the window offers `drop_junk` (the same lists the resolve throws: `_droppable` plus
+  `_end_junk`, mushrooms/bowls/edibles kept) ahead of the crafts and withholds the step while the
+  shed can still bind; nothing droppable, a stuck guard or a breathing pack all let the body
+  through. Ahead of the crossing also sit the **re-gear steps** (plan
   prepare_end_dragon, A0-rest; hardened by the 2026-12 endgame plan): `craft_diamond_sword`,
   `craft_bow`, `craft_arrows`, `craft_diamond_<slot>` replacements for any worn piece under
   `END_ARMOR_FLOOR = 0.5` (no anvil at the stronghold, so there is no repair path — user call),
@@ -1705,7 +1712,10 @@ which tool the moment allows.
   `prepare_perch` rides along in both windows so the staging notch is dug and verified before the
   next landing instead of scrambled for when it begins. An empty arena is not a kill: it is
   `position_end`, a walk to the fountain (`END_FOUNTAIN_CELL = (0, 64, 0)`) until the towers,
-  crystals and dragon load again.
+  crystals and dragon load again. The height is a guess: when the column's footing is missing the
+  walk is re-pinned to the ground the server names in its `[NAVIGATION_TARGET_UNSUPPORTED]`
+  answer (`Agent._note_end_fountain` reads it back, the same move as the base anchor; run321's
+  column ground sits at y=61 and 108 ticks walked nowhere on the air above it).
 - **What perception reads.** `view_status.endFight` fills `GameState.end_crystals` as
   `(entity_id, x, y, z)`, nearest first (`destroy_end_crystal` takes the id), and the one dragon
   the arena holds — `dragon_id`, health, the server's `dragon_phase`, `dragon_perched`, and the

@@ -37,6 +37,13 @@ END_JUNK_SUFFIXES = ("_wool", "_log", "_stairs")
 # (the same floor the general relief reads, one stack of end stone still needs a slot to land in).
 END_PACK_FREE_SLOTS = 2
 
+# The entry window's own breathing room (run321): at the frame the pack arrives full of stronghold
+# and expedition clutter, and a crossing on it lands the fight with no slot left - every
+# `gather_end_stone`/`drop_junk` answers `[INVENTORY_FULL]`/`[DROP_HOLE_UNAVAILABLE]` from inside.
+# Four free slots or fewer counts as tight here: the window sheds first and withholds the crossing
+# while the shed can still free a slot (the crossing gate reads the same predicate as the offer).
+END_ENTRY_SHED_FREE = 4
+
 
 def end_complete(gs: GameState) -> bool:
     """The Phase 5 goal: the dragon is dead.
@@ -123,6 +130,11 @@ def _end_entry_candidates(gs: GameState) -> list[str]:
     `prepare_end_dragon`: the kit that came back from the Nether is rarely End-ready (run282 stood
     at the frame with a wooden pickaxe, no sword and no arrows), and without steps in this list the
     phase name would be a label with nothing behind it.
+
+    run321 added the pack to that list: a full pack crosses into a fight where every gather is an
+    `[INVENTORY_FULL]` refusal and even the shed cannot dig a drop hole, so a tight pack sheds
+    `drop_junk` first and the crossing waits for the slots (never longer than the shed can bind -
+    the stuck guard and the no-junk-left case both let the body through).
     """
     inv = gs.inventory
     out: list[str] = []
@@ -142,6 +154,18 @@ def _end_entry_candidates(gs: GameState) -> list[str]:
         out.append("craft_bucket")
     if _has(inv, BUCKET_ITEM) and not _has(inv, WATER_BUCKET):
         out.append("fill_bucket")
+    # --- the pack sheds before the crossing (run321) ---
+    # The frame is reached with a full pack of stronghold and expedition clutter; crossing on it
+    # lands the fight with no slot to spare (INVENTORY_FULL x53 in run321, and by the time the End
+    # noticed, neither `gather_end_stone` nor `drop_junk` could free a slot any more). So a tight
+    # pack throws its junk here, ahead of the crafts that would fill the freed slots, and the
+    # crossing is withheld only while the shed can still bind - the same anti-deadlock shape as the
+    # regear gate: nothing droppable (or the ground refuses the toss) and the body crosses anyway.
+    shed = (_end_pack_tight(gs)
+            and (_droppable(gs, inv) or _end_junk(gs, inv))
+            and "drop_junk" not in gs.stuck_labels)
+    if shed:
+        out.append("drop_junk")
     # --- the re-gear window (plan prepare_end_dragon, A0-rest) ---
     # The crafts that can run at the frame come ahead of the crossing, and the crossing is withheld
     # only while one of them can actually progress this tick. That is the anti-deadlock: when
@@ -166,7 +190,7 @@ def _end_entry_candidates(gs: GameState) -> list[str]:
     # from base (`_end_supplies_ready`).
     if (_end_phase_active(gs)
             and (gs.end_portal_cell is not None or gs.stronghold_frame is not None)
-            and not regear and not descent):
+            and not regear and not descent and not shed):
         out.append("enter_the_end")
     return out
 
@@ -174,6 +198,11 @@ def _end_entry_candidates(gs: GameState) -> list[str]:
 def _end_pack_full(gs: GameState) -> bool:
     """Two free slots or fewer: every gather the fight offers is an `[INVENTORY_FULL]` refusal."""
     return gs.slots_used >= INVENTORY_SLOTS - END_PACK_FREE_SLOTS
+
+
+def _end_pack_tight(gs: GameState) -> bool:
+    """Four free slots or fewer at the frame: the crossing would land the fight with no room."""
+    return gs.slots_used >= INVENTORY_SLOTS - END_ENTRY_SHED_FREE
 
 
 def _end_junk(gs: GameState, inv: dict[str, int]) -> list[str]:
@@ -271,7 +300,12 @@ def resolve_end(label: str, gs: GameState) -> Action | None:
     if label == "position_end":
         if not _in_end(gs):
             return None
-        x, y, z = END_FOUNTAIN_CELL
+        x, _, z = END_FOUNTAIN_CELL
+        # The hardcoded centre height is a guess; run321's world has the column's ground at y=61
+        # and 108 walks aimed at the air above it answered `[NAVIGATION_TARGET_UNSUPPORTED]`. The
+        # loop reads the real height back out of that refusal (`_note_end_fountain`) and stands the
+        # next walk on it; until then the cell is aimed at as before.
+        y = gs.end_fountain_y if gs.end_fountain_y is not None else END_FOUNTAIN_CELL[1]
         return Action(label, "navigate",
                       {"x": x, "y": y, "z": z, "dig": True, "scaffold": True},
                       "walk to the central fountain so the fight entities load")

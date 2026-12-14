@@ -66,7 +66,7 @@ from mlaya.actions import (_all_nether_prep_steps, _armor_worn_out, _barter_pear
                            end_candidates, resolve_end, end_complete, END_LABELS,
                            _in_end, _crystals_loaded, _dragon_alive, _dragon_perched,
                            _end_stone_short, CARVED_PUMPKIN, END_STONE, END_STONE_RESERVE,
-                           END_HEALTH_FLOOR, END_FOUNTAIN_CELL, BUCKET_IRON,
+                           END_HEALTH_FLOOR, END_FOUNTAIN_CELL, BUCKET_IRON, END_ENTRY_SHED_FREE,
                            _end_kit_ready, _end_regear_steps, _end_descent_ready,
                            END_SWORD_SPARE, END_ARROWS, DIAMOND_ARMOR_COST, END_ARMOR_FLOOR,
                            FLINT_ITEM, FEATHER_ITEM, LOW_DURABILITY,
@@ -9479,6 +9479,42 @@ class EndFightTest(unittest.TestCase):
         self.assertNotIn("fill_bucket", cands)
         self.assertIn("enter_the_end", cands)
 
+    # --- the pack sheds at the frame before the crossing (run321) ---
+
+    def test_a_full_pack_sheds_before_the_crossing(self) -> None:
+        # run321 reached the frame with a full pack and crossed anyway: the fight then answered
+        # [INVENTORY_FULL] x53 and even the shed could not free a slot (DROP_HOLE_UNAVAILABLE x8).
+        # The window sheds first and withholds the step while the shed can still bind.
+        g = self._entry(dirt=30, cobbled_deepslate=30)
+        g.slots_used = INVENTORY_SLOTS
+        cands = end_candidates(g)
+        self.assertIn("drop_junk", cands)
+        self.assertNotIn("enter_the_end", cands)
+        # The pack breathes again: the crossing reopens, and the shed is gone with it.
+        g.slots_used = INVENTORY_SLOTS - END_ENTRY_SHED_FREE - 2
+        cands = end_candidates(g)
+        self.assertNotIn("drop_junk", cands)
+        self.assertIn("enter_the_end", cands)
+
+    def test_a_tight_pack_with_nothing_to_shed_still_crosses(self) -> None:
+        # Anti-deadlock, the same shape as the regear gate: junk kept (mushrooms, bowls, edibles)
+        # or nothing carried means no shed can bind, so the body crosses on what it carries.
+        g = self._entry(red_mushroom=30, bowl=4)
+        g.slots_used = INVENTORY_SLOTS
+        cands = end_candidates(g)
+        self.assertNotIn("drop_junk", cands)
+        self.assertIn("enter_the_end", cands)
+
+    def test_a_refused_ground_does_not_hold_the_portal(self) -> None:
+        # The stuck guard: a drop hole the terrain refuses (run321's DROP_HOLE_UNAVAILABLE) must
+        # not own the window - the crossing proceeds instead of looping on the shed.
+        g = self._entry(dirt=30)
+        g.slots_used = INVENTORY_SLOTS
+        g.stuck_labels = frozenset({"drop_junk"})
+        cands = end_candidates(g)
+        self.assertNotIn("drop_junk", cands)
+        self.assertIn("enter_the_end", cands)
+
     # --- the re-gear window (plan prepare_end_dragon, A0-rest) ---
 
     def test_an_end_ready_kit_crosses_without_a_re_gear_step(self) -> None:
@@ -9847,6 +9883,15 @@ class EndFightTest(unittest.TestCase):
         self.assertEqual(a.tool, "navigate")
         self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), END_FOUNTAIN_CELL)
         self.assertIsNone(resolve_end("position_end", self._entry()))   # only in the End
+
+    def test_position_end_re_aims_at_the_ground_the_server_named(self) -> None:
+        # run321: the column at (0, 64, 0) has its ground at y=61, and 108 walks aimed at the air
+        # above it answered [NAVIGATION_TARGET_UNSUPPORTED]. The remembered height wins; the x/z
+        # stay the fountain's.
+        g = self._end()
+        g.end_fountain_y = 62
+        a = resolve_end("position_end", g)
+        self.assertEqual((a.args["x"], a.args["y"], a.args["z"]), (0, 62, 0))
 
     def test_carve_pumpkin_wears_a_carried_copy_once(self) -> None:
         g = self._entry(**{CARVED_PUMPKIN: 1})
