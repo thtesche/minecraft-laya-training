@@ -9599,7 +9599,13 @@ class EndFightTest(unittest.TestCase):
     # --- the fight: crystals first, then the dragon ---
 
     def test_an_empty_arena_walks_to_the_fountain(self) -> None:
-        self.assertEqual(end_candidates(self._end()), ["position_end"])
+        g = self._end(pos=(40.0, 50.0, 40.0))
+        self.assertEqual(end_candidates(g), ["position_end"])
+
+    def test_standing_on_the_fountain_roams_instead_of_re_walking_it(self) -> None:
+        # run322: nothing loads while the bot re-offers a reached cell; roam so the fight entities load.
+        g = self._end(pos=(0.5, 61.0, 0.3))
+        self.assertEqual(end_candidates(g), ["explore"])
 
     def test_crystals_fall_before_the_dragon_is_touched(self) -> None:
         g = self._flying(self._end(**{END_STONE: END_STONE_RESERVE}))

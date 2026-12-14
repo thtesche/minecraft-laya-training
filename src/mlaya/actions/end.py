@@ -269,7 +269,12 @@ def _end_combat_candidates(gs: GameState) -> list[str]:
     else:
         # Nothing loaded, and the dragon not slain (or the goal would have closed): walk to the
         # fountain so the towers, their crystals and the dragon load as entities to attack.
-        out.append("position_end")
+        # run322: standing on the fountain with nothing loaded must not re-offer the walk — the
+        # cell is reached, so the tick roams instead and lets the fight entities load.
+        at_fountain = (gs.pos is not None
+                       and _dist(gs.pos, (END_FOUNTAIN_CELL[0] + 0.5, END_FOUNTAIN_CELL[1],
+                                          END_FOUNTAIN_CELL[2] + 0.5)) <= 8)
+        out.append("explore" if at_fountain else "position_end")
     return out
 
 
