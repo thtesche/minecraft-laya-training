@@ -1149,6 +1149,12 @@ class Agent:
             if note.get("dragon_slain") and not self._dragon_slain:
                 self._dragon_slain = True
                 restored.append("dragon_slain")
+            # run322/323: the Nether deposit latch rides in the same note as `powder_banked`, and a
+            # cold start that read only the dragon's receipt still failed `nether_expedition_complete`
+            # - the run could not close its goal into a world whose powder had been banked long ago.
+            if note.get("powder_banked") and not self._powder_stowed:
+                self._powder_stowed = True
+                restored.append("powder_banked")
             portal_cell = note.get("end_portal_cell")
             if (isinstance(portal_cell, (list, tuple)) and len(portal_cell) == 3
                     and not self._end_portal_cell):

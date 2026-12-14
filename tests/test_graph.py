@@ -95,6 +95,7 @@ class WaterTicksTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -242,6 +243,7 @@ class GuardUnblockTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -503,6 +505,7 @@ class StallEscalationTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent._blocked_label = None
         agent.log = self._Log()
@@ -832,6 +835,7 @@ class PourSkipTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -955,6 +959,7 @@ class NetherLandmarkWriteOffTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -1125,6 +1130,7 @@ class StanceSkipTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -1350,6 +1356,7 @@ class RescueSkipTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -1488,6 +1495,7 @@ class LavaWalkTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent._lava_walked = {}
         return agent
@@ -1547,6 +1555,7 @@ class LavaPoolRetireTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent._lava_tries = {}
         agent._lava_retired = {}
@@ -1640,6 +1649,7 @@ class StuckOfferTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -1925,6 +1935,7 @@ class RememberedHomeTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -2080,6 +2091,7 @@ class IdleOfferGuardTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -2222,6 +2234,7 @@ class WanderGuardTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -2394,6 +2407,7 @@ class OrbitGuardTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -2538,6 +2552,7 @@ class BounceGuardTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -2669,6 +2684,7 @@ class FurnaceDrainReadTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -2754,6 +2770,7 @@ class FrameCompleteLatchTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -2958,6 +2975,7 @@ class FrameRefusalTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -3092,6 +3110,7 @@ class RecoverWriteOffTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -3261,6 +3280,7 @@ class BuildSiteSurfaceGateTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -3304,6 +3324,7 @@ class SurfaceNoteTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -3429,6 +3450,7 @@ class BaseAnchorRepairTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -3544,6 +3566,7 @@ class DropHoleTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -3724,6 +3747,7 @@ class DropUndoneTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -3837,6 +3861,7 @@ class ChestSupportTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -3972,6 +3997,7 @@ class FurnaceSupportTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -4187,6 +4213,7 @@ class ChestLidTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -4304,6 +4331,7 @@ class GoalStopTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -4425,6 +4453,7 @@ class ExpeditionDepartureChainTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -4627,6 +4656,7 @@ class PortalOpeningTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -4797,6 +4827,7 @@ class BaseTerrainScanTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.base = self.BASE
         agent._raised = []
@@ -4918,6 +4949,7 @@ class StockedChestReadTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -5008,6 +5040,7 @@ class PowderStowReadoptionTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -5146,6 +5179,7 @@ class WorldBootstrapTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.log = []
         agent.mcp = mcp
@@ -5233,6 +5267,19 @@ class WorldBootstrapTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(agent._powder_cells, [(-196, -46, -98)])
         self.assertEqual(agent._powder_bank, 12)
 
+    async def test_the_checkpoint_note_restores_the_nether_deposit_latch(self) -> None:
+        # run322/323: a restart into a slain dragon's world still failed its goal - the note carries
+        # `powder_banked`, but the cold start never read it back, so `nether_expedition_complete`
+        # stayed False with the dragon's receipt latched beside it.
+        note = (perception.CHECKPOINT_PREFIX +
+                ' {"dragon_slain": true, "end_entered": true, "powder_banked": true}')
+        mcp = self._Mcp({perception.CHECKPOINT_READ_SQL: [[note]]})
+        agent = self._agent(mcp)
+        await agent._bootstrap_world(GameState())
+        self.assertTrue(agent._dragon_slain)
+        self.assertTrue(agent._end_entered)
+        self.assertTrue(agent._powder_stowed)
+
     async def test_the_checkpoint_note_restores_the_frame_address(self) -> None:
         # A restart at the stronghold's doorstep has to walk to the frame the last run found rather
         # than throw the eyes again: the locate phase's survey stops when a chunk loads, so the
@@ -5291,6 +5338,7 @@ class CheckpointTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.log = []
         agent.mcp = mcp
@@ -5385,6 +5433,7 @@ class CheckpointTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.log = []
         agent.mcp = self._Mcp()
@@ -5426,6 +5475,7 @@ class ContainerMissingTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -5582,6 +5632,7 @@ class StorageNetworkNotesTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -5891,6 +5942,7 @@ class PortalBaseAdoptTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -6174,6 +6226,7 @@ class BedSiteScanTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -6297,6 +6350,7 @@ class SearchIsPaidForInMetresTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -6331,6 +6385,7 @@ class NetherCrossingTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -7228,6 +7283,7 @@ class RememberedGateTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -7338,6 +7394,7 @@ class StoppedBuildFrameMarkingTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -7412,6 +7469,7 @@ class BodyHeldStopTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -7623,6 +7681,7 @@ class FleeStageTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -7678,6 +7737,7 @@ class DeathPolicyTest(unittest.IsolatedAsyncioTestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -7786,6 +7846,7 @@ class ShutInTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
@@ -8027,6 +8088,7 @@ class DeadEndTest(unittest.TestCase):
         agent._slept_at_stronghold = False
         agent._end_entered = False
         agent._dragon_slain = False
+        agent._powder_stowed = False
         agent._end_portal_cell = None
         agent.bed_pos = None
         agent._raised = []
